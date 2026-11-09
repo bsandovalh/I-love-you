@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Floor Plan Studio</title>
+  <meta name="description" content="Import a floor plan screenshot, trace the rooms and design every finish in 3D.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 11l9-7 9 7v9H3z' fill='%23d9662b'/%3E%3C/svg%3E">
+  <style>
+    :root {
+      --bg: #f6f3ee; --panel: #fffdfa; --ink: #2b2622; --muted: #7a7068; --line: #e6dfd5;
+      --accent: #d9662b; --accent-ink: #fff; --chip: #efe9e1; --danger: #b23b2e;
+      --shadow: 0 1px 2px rgba(40,30,20,.06), 0 4px 16px rgba(40,30,20,.06);
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 14px/1.4 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    button { font: inherit; color: inherit; cursor: pointer; }
+    input, select { font: inherit; color: inherit; }
+
+    header.top { height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 14px; border-bottom: 1px solid var(--line); background: var(--panel); overflow-x: auto; white-space: nowrap; }
+    .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; letter-spacing: -.01em; margin-right: 6px; }
+    .brand i { width: 26px; height: 26px; border-radius: 8px; background: var(--accent); display: grid; place-items: center; }
+    .actions { display: flex; gap: 6px; flex: 1; }
+    .hbtn { border: 1px solid var(--line); background: #fff; border-radius: 9px; padding: 6px 11px; font-weight: 500; }
+    .hbtn:hover { border-color: #cfc5b8; }
+    .hbtn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+    .seg { display: inline-flex; background: var(--chip); border-radius: 10px; padding: 3px; gap: 2px; }
+    .seg button { border: 0; background: transparent; border-radius: 8px; padding: 5px 11px; font-weight: 500; color: var(--muted); }
+    .seg button.on { background: #fff; color: var(--ink); box-shadow: var(--shadow); }
+    .seg.small button { padding: 4px 9px; font-size: 12.5px; }
+
+    .app { display: grid; grid-template-columns: 340px 1fr; height: calc(100vh - 56px); height: calc(100dvh - 56px); }
+    #panel { overflow-y: auto; border-right: 1px solid var(--line); background: var(--bg); padding: 12px; }
+    #stage { display: grid; grid-template-columns: 1fr 1fr; min-width: 0; min-height: 0; }
+    #stage[data-layout="plan"] { grid-template-columns: 1fr; }
+    #stage[data-layout="plan"] #viewPane { display: none; }
+    #stage[data-layout="3d"] { grid-template-columns: 1fr; }
+    #stage[data-layout="3d"] #planPane { display: none; }
+
+    #planPane, #viewPane { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+    #planPane { border-right: 1px solid var(--line); }
+    .toolbar { display: flex; gap: 4px; padding: 8px; border-bottom: 1px solid var(--line); background: var(--panel); overflow-x: auto; }
+    .tool { display: flex; flex-direction: column; align-items: center; gap: 2px; border: 0; background: transparent; border-radius: 9px; padding: 5px 8px; min-width: 58px; color: var(--muted); font-size: 11.5px; font-weight: 500; }
+    .tool:hover { background: var(--chip); color: var(--ink); }
+    .tool.on { background: #fbe7dc; color: var(--accent); }
+    .toolbar .sep { width: 1px; background: var(--line); margin: 4px 4px; flex: none; }
+    .canvasWrap { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+    #plan { position: absolute; inset: 0; touch-action: none; display: block; }
+    .hint { padding: 8px 12px; font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--line); background: var(--panel); min-height: 36px; }
+    #planPane.drop .canvasWrap::after { content: 'Drop your floor plan screenshot'; position: absolute; inset: 10px; border: 2px dashed var(--accent); border-radius: 14px; display: grid; place-items: center; background: rgba(217,102,43,.07); color: var(--accent); font-weight: 600; font-size: 16px; }
+
+    .viewbar { padding: 8px; border-bottom: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; gap: 6px; }
+    .chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 1px; }
+    .chip { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 5px 12px; white-space: nowrap; font-weight: 500; font-size: 13px; }
+    .chip.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+    .chips.sub .chip { background: var(--chip); border-color: transparent; }
+    .chips.sub .chip.on { background: var(--accent); color: #fff; }
+    .chip.small { padding: 3px 10px; font-size: 12px; }
+    #view3d { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+    #view3d canvas { display: block; }
+    .viewhelp { position: absolute; right: 10px; bottom: 10px; background: rgba(30,26,22,.62); color: #fff; padding: 5px 10px; border-radius: 999px; font-size: 12px; pointer-events: none; }
+
+    /* panel */
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; box-shadow: var(--shadow); }
+    .card h3 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
+    .card h2 { margin: 4px 0 10px; font-size: 18px; }
+    .card h2 small { color: var(--muted); font-weight: 400; font-size: 13px; }
+    .muted { color: var(--muted); font-size: 12.5px; margin: 6px 0; }
+    .tiny { font-size: 11px; }
+    .pad { padding: 0 4px; }
+    .crumb { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+    .linkish { border: 0; background: none; padding: 0; color: var(--ink); font-weight: 500; text-align: left; }
+    .linkish:hover { color: var(--accent); }
+    .linkish small { color: var(--muted); font-weight: 400; }
+    .title-input { width: 100%; font-size: 19px; font-weight: 700; border: 1px solid transparent; border-radius: 8px; padding: 4px 6px; margin-left: -6px; background: transparent; }
+    .title-input:hover, .title-input:focus { border-color: var(--line); background: #fff; outline: none; }
+    .field { margin: 10px 0; }
+    .field > label { display: flex; justify-content: space-between; font-size: 12.5px; font-weight: 600; margin-bottom: 5px; }
+    .field .val { color: var(--muted); font-weight: 500; }
+    .field.inline { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .field.inline > label { margin: 0; }
+    .field select { border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; background: #fff; max-width: 60%; }
+    .field input[type=range] { width: 100%; accent-color: var(--accent); }
+    .numwrap { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 8px; background: #fff; overflow: hidden; }
+    .numwrap input { width: 74px; border: 0; padding: 5px 8px; text-align: right; outline: none; }
+    .numwrap .unit { padding: 0 8px; color: var(--muted); font-size: 12px; background: var(--chip); align-self: stretch; display: grid; place-items: center; }
+    .colorrow { display: flex; align-items: center; gap: 8px; }
+    input[type=color] { width: 38px; height: 32px; border: 1px solid var(--line); border-radius: 8px; padding: 2px; background: #fff; flex: none; }
+    .swatches { display: flex; flex-wrap: wrap; gap: 4px; }
+    .sw { width: 20px; height: 20px; border-radius: 6px; border: 1px solid rgba(0,0,0,.12); padding: 0; }
+    .sw:hover { transform: scale(1.15); }
+    .presets { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin: 8px 0; }
+    .preset { display: flex; align-items: center; gap: 7px; border: 1px solid var(--line); background: #fff; border-radius: 9px; padding: 5px 7px; font-size: 12.5px; text-align: left; }
+    .preset.on { border-color: var(--accent); box-shadow: 0 0 0 2px #fbe0d1; }
+    .preset .pv { width: 22px; height: 22px; border-radius: 6px; border: 1px solid rgba(0,0,0,.1); flex: none; }
+    .btn { border: 1px solid var(--line); background: #fff; border-radius: 9px; padding: 6px 11px; font-weight: 500; font-size: 13px; }
+    .btn:hover { border-color: #cfc5b8; }
+    .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .btn.danger { color: var(--danger); }
+    .btn.ghost { background: transparent; }
+    .btn.small { font-size: 12px; padding: 5px 9px; margin-top: 4px; }
+    .btn.tiny { font-size: 11.5px; padding: 3px 8px; }
+    .btnrow { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+    .toggle { display: flex; align-items: center; gap: 8px; margin: 9px 0; font-size: 13px; }
+    .toggle input { accent-color: var(--accent); width: 16px; height: 16px; }
+    .steps { list-style: none; padding: 0; margin: 0; }
+    .steps li { display: flex; gap: 10px; padding: 9px 0; border-top: 1px dashed var(--line); }
+    .steps li:first-child { border-top: 0; padding-top: 0; }
+    .steps .num { width: 24px; height: 24px; border-radius: 50%; background: var(--chip); display: grid; place-items: center; font-weight: 700; font-size: 12px; flex: none; }
+    .steps li.done .num { background: #3f7d58; color: #fff; }
+    .steps p { margin: 2px 0 6px; color: var(--muted); font-size: 12.5px; }
+    .list { display: flex; flex-direction: column; gap: 2px; }
+    .listrow { display: flex; align-items: center; gap: 8px; padding: 5px 4px; border-radius: 8px; justify-content: space-between; }
+    .listrow:hover { background: var(--chip); }
+    .listrow > .linkish { flex: 1; }
+    .listrow small { color: var(--muted); }
+    .listrow input[type=color] { width: 30px; height: 24px; }
+    .dot { width: 16px; height: 16px; border-radius: 5px; border: 3px solid; flex: none; }
+    details.accents summary { cursor: pointer; font-size: 12.5px; font-weight: 600; margin: 6px 0; }
+    .catgroup { margin-bottom: 8px; }
+    .catlabel { font-size: 11px; color: var(--muted); font-weight: 600; margin: 4px 0; text-transform: uppercase; letter-spacing: .05em; }
+    .cat { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
+    .catbtn { display: flex; align-items: center; gap: 7px; border: 1px solid var(--line); background: #fff; border-radius: 9px; padding: 6px 8px; font-size: 12.5px; text-align: left; }
+    .catbtn:hover { border-color: var(--accent); }
+    .catsw { width: 14px; height: 14px; border-radius: 4px; border: 3px solid; flex: none; }
+
+    #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px); background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 13.5px; opacity: 0; pointer-events: none; transition: .25s; max-width: min(520px, calc(100vw - 32px)); text-align: center; z-index: 10; box-shadow: 0 8px 30px rgba(0,0,0,.2); }
+    #toast.show { opacity: 1; transform: translateX(-50%); }
+
+    @media (max-width: 859px) {
+      header.top { padding: 0 10px; gap: 8px; }
+      .brand span { display: none; }
+      #layoutSeg { order: 1; flex: none; } .actions { order: 2; } .brand { order: 0; margin-right: 0; }
+      .app { grid-template-columns: 1fr; grid-template-rows: 62vh auto; height: auto; }
+      #stage { grid-template-columns: 1fr !important; height: 62vh; }
+      #stage[data-layout="split"] #viewPane { display: none; }
+      #planPane { border-right: 0; }
+      #stage { order: 1; } #panel { order: 2; }
+      #panel { border-right: 0; border-top: 1px solid var(--line); padding: 12px 16px; overflow: visible; }
+      #layoutSeg [data-l="split"] { display: none; }
+      .tool { min-width: 52px; padding: 4px 6px; }
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.min.js",
+        "three/addons/controls/OrbitControls.js": "./vendor/OrbitControls.js",
+        "three/addons/environments/RoomEnvironment.js": "./vendor/RoomEnvironment.js",
+        "three/addons/geometries/RoundedBoxGeometry.js": "./vendor/RoundedBoxGeometry.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><i><svg width="16" height="16" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9H3z" fill="none" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/></svg></i><span>Floor Plan Studio</span></div>
+    <div class="actions">
+      <button class="hbtn primary" id="btnImport">Import floor plan</button>
+      <button class="hbtn" id="btnUndo" title="Undo (Ctrl/Cmd+Z)">Undo</button>
+      <button class="hbtn" id="btnRedo" title="Redo (Ctrl/Cmd+Shift+Z)">Redo</button>
+      <button class="hbtn" id="btnShot" title="Download the current 3D view as an image">Save picture</button>
+      <button class="hbtn" id="btnExport" title="Download your whole design as a file">Export</button>
+      <button class="hbtn" id="btnOpen" title="Open a design file you exported">Open</button>
+      <button class="hbtn" id="btnSample">Sample</button>
+    </div>
+    <div class="seg" id="layoutSeg">
+      <button data-l="plan">Plan</button><button data-l="split">Both</button><button data-l="3d">3D</button>
+    </div>
+  </header>
+  <div class="app">
+    <aside id="panel"></aside>
+    <main id="stage" data-layout="split">
+      <section id="planPane">
+        <div class="toolbar" id="tools"></div>
+        <div class="canvasWrap"><canvas id="plan"></canvas></div>
+        <div class="hint" id="hint"></div>
+      </section>
+      <section id="viewPane">
+        <div class="viewbar" id="viewbar"></div>
+        <div id="view3d"></div>
+        <div class="viewhelp" id="viewhelp"></div>
+      </section>
+    </main>
+  </div>
+  <div id="toast"></div>
+  <input type="file" id="fileImg" accept="image/*" hidden>
+  <input type="file" id="fileJson" accept=".json,application/json" hidden>
+  <noscript>This app needs JavaScript.</noscript>
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
