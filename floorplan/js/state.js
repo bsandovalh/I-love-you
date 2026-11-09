@@ -52,7 +52,8 @@ export function defaultSettings() {
   return {
     wallHeight: 9, wallThickness: 0.4, doorHeight: 6.75,
     trimColor: '#f7f6f2', doorColor: '#f7f6f2', doorFrameColor: '#f7f6f2', windowFrameColor: '#f7f6f2',
-    ceilingColor: '#fbfaf7', lighting: 'warm', brightness: 1, crown: false, cutaway: true,
+    ceilingColor: '#fbfaf7', lighting: 'soft', brightness: 1, crown: false, cutaway: true,
+    time: 14, sunlight: true, lightsOn: true,
     planOpacity: 0.85, planIn3D: true, daylight: true,
   };
 }
@@ -71,6 +72,7 @@ export function newRoom(name, pts, type = 'wood') {
     id: uid(), name, pts: pts.map(q => ({ x: q.x, y: q.y })),
     floor: { type, c1: p[1], c2: p[2], size: ft.size || 1, dir: 0 },
     wall: '#efe7d8', accents: {}, ceiling: null, baseboard: null,
+    light: { type: 'flush', on: true, brightness: 1, bulb: null, finish: 'white' },
   };
 }
 
@@ -96,6 +98,10 @@ export function sampleState() {
   bed.wall = '#a9b59a'; bed.accents = { 2: '#7c9282' };
   const bath = newRoom('Bathroom', rect(13, 14, 21, 22), 'checker');
   bath.wall = '#f6f4ee';
+  living.light = { type: 'recessed', on: true, brightness: 0.9, bulb: null, finish: 'white' };
+  kitchen.light = { type: 'recessed', on: true, brightness: 1, bulb: 'neutral', finish: 'white' };
+  bed.light = { type: 'fan', on: true, brightness: 0.8, bulb: null, finish: 'wood' };
+  hall.light = { type: 'pendant', on: true, brightness: 0.8, bulb: null, finish: 'black' };
   s.rooms = [living, kitchen, hall, bed, bath];
   const op = (type, x, y, extra = {}) => Object.assign(newOpening(type, P(x, y).x, P(x, y).y), extra);
   s.openings = [
@@ -111,13 +117,15 @@ export function sampleState() {
   ];
   const F = (kind, x, y, rot = 0, extra = {}) => ({ id: uid(), kind, x: P(x, y).x, y: P(x, y).y, rot, ...extra });
   s.furniture = [
-    F('rug', 8, 7.8, 0, { w: 9, d: 6 }),
-    F('sofa', 8, 11.9, 180), F('tvstand', 8, 0.95, 0), F('coffee', 8, 7.6, 0),
-    F('armchair', 2.3, 7.2, 270), F('plant', 14.6, 1.4, 0), F('lamp', 1.4, 12.4, 0),
+    F('rug', 8, 7.8, 0, { w: 9, d: 6, o: { pattern: 'vintage' }, c1: '#cdbb9f', c2: '#7d4f3a' }),
+    F('sofa', 8, 11.9, 180, { o: { pillows: 3, pillowColor: '#c98f62' } }), F('tvstand', 8, 0.95, 0, { o: { tvSize: 65 } }), F('coffee', 8, 7.6, 0),
+    F('armchair', 2.3, 7.2, 270), F('plant', 14.6, 1.4, 0), F('lamp', 1.4, 12.4, 0, { o: { style: 'arc' } }),
+    F('sidetable', 2.3, 9.3, 0), F('tablelamp', 2.3, 9.3, 0, { o: { elev: 24 } }),
     F('bed', 6.5, 23.4, 180), F('nightstand', 2.6, 26.1, 180), F('nightstand', 10.4, 26.1, 180),
+    F('tablelamp', 2.6, 26.1, 180), F('tablelamp', 10.4, 26.1, 180, { o: { on: false } }),
     F('dresser', 4.5, 14.95, 0), F('rug', 6.5, 20.5, 0, { w: 8, d: 5, c1: '#d9cbb5', c2: '#8f7a62' }),
     F('fridge', 17.55, 1.45, 0), F('counter', 22.5, 1.05, 0, { w: 7 }), F('stove', 24.6, 9.0, 180),
-    F('island', 21.5, 5.6, 0, { w: 5.5 }),
+    F('island', 21.5, 5.6, 0, { w: 5.5 }), F('pendant', 20.3, 5.4, 0, { o: { style: 'globe', drop: 36, brightness: 0.7 } }), F('pendant', 22.7, 5.4, 0, { o: { style: 'globe', drop: 36, brightness: 0.7 } }),
     F('bathtub', 15.6, 20.7, 180), F('toilet', 19.75, 18.6, 90), F('vanity', 15, 15.0, 0),
   ];
   return s;

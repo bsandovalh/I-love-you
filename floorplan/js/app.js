@@ -1,7 +1,7 @@
 import { Scene3D } from './scene3d.js';
 import { PlanEditor } from './editor2d.js';
 import { newState, sampleState, newRoom, FLOOR_TYPES, PAINTS, TRIMS, uid, defaultSettings } from './state.js';
-import { CATALOG, furnitureDefaults } from './furniture.js';
+import { CATALOG, furnitureDefaults, resolve } from './furniture.js';
 import { autoTrace } from './autotrace.js';
 import { fmtFt, parseLength, centroid, edgeInfo, area, matchOpening, bbox } from './geom.js';
 import { store } from './store.js';
@@ -56,6 +56,11 @@ function normalize(st) {
   return st;
 }
 function readTabs() { try { return JSON.parse(localStorage.getItem(KEY + ':tabs')); } catch (e) { return null; } }
+function fmtTime(v) {
+  const hh = Math.floor(v), mm = Math.round((v - hh) * 60);
+  const h12 = ((hh + 11) % 12) + 1;
+  return `${h12}:${String(mm).padStart(2, '0')} ${hh < 12 || hh === 24 ? 'AM' : 'PM'}`;
+}
 function newMeta(name) { const t = Date.now(); return { id: uid(), name, created: t, updated: t, thumb: null, rooms: 0, sqft: 0, items: 0 }; }
 function statsOf(st) {
   const sqft = st.rooms.reduce((a, r) => a + (r.pts.length > 2 ? area(r.pts) : 0), 0) / (st.scale * st.scale);
@@ -122,6 +127,10 @@ class App {
     this.renderPanel();
     this.bindGlobal();
     this.bindLibrary();
+    this.bindViewTools();
+    this.syncViewTools();
+    let q = null; try { q = localStorage.getItem(KEY + ':quality'); } catch (e) { /* ignore */ }
+    if (q) this.scene.setQuality(q);
     this.renderTabs();
     this.persistTabs();
   }
@@ -183,6 +192,7 @@ class App {
     this.scene.currentView = null; this.activeRoomView = null;
     this.setMode('select');
     this.persistTabs(); this.renderTabs();
+    this.syncViewTools();
     this.changed({ panel: true });
     if (!$('#library').hidden) this.renderLibrary();
   }
@@ -514,7 +524,7 @@ class App {
   duplicate() {
     const f = this.findSel(); if (!f || this.sel.type !== 'furniture') return;
     this.checkpoint();
-    const n = { ...f, id: uid(), x: f.x + this.state.scale, y: f.y + this.state.scale };
+    const n = { ...JSON.parse(JSON.stringify(f)), id: uid(), x: f.x + this.state.scale, y: f.y + this.state.scale };
     this.state.furniture.push(n);
     this.select({ type: 'furniture', id: n.id });
     this.changed({ commit: true });
@@ -615,7 +625,8 @@ class App {
     return h('label', { class: 'toggle' }, inp, h('span', {}, label));
   }
   segField(label, value, options, set) {
-    return h('div', { class: 'field inline' }, h('label', {}, label), h('div', { class: 'seg small' }, options.map(([v, l]) =>
+    const wide = options.length > 3 || options.some(([, l]) => String(l).length > 9);
+    return h('div', { class: 'field' + (wide ? ' stack' : ' inline') }, h('label', {}, label), h('div', { class: 'seg small' }, options.map(([v, l]) =>
       h('button', { class: v === value ? 'on' : '', onclick: () => { this.checkpoint(); set(v); this.changed({ commit: true, panel: true }); } }, l))));
   }
 
@@ -661,6 +672,17 @@ class App {
         h('button', { class: 'btn tiny', onclick: () => this.viewRoom(r.id) }, '3D view'))))));
     }
 
+    out.push(this.section('Lighting & realism',
+      this.rangeField('Time of day', set.time ?? 14, v => { set.time = v; this.syncViewTools(); }, { min: 5, max: 23.5, step: 0.25, fmt: fmtTime }),
+      this.toggleField('Sunlight through windows', set.sunlight !== false, v => (set.sunlight = v)),
+      set.sunlight !== false ? this.rangeField('Sun comes from', set.sunAngle ?? 0, v => (set.sunAngle = v), { min: 0, max: 315, step: 45, fmt: v => ['top', 'top right', 'right', 'bottom right', 'bottom', 'bottom left', 'left', 'top left'][Math.round(v / 45) % 8] + ' of plan' }) : null,
+      this.toggleField('All lights and lamps on', set.lightsOn !== false, v => { set.lightsOn = v; this.syncViewTools(); }),
+      this.segField('Default bulbs', set.lighting, [['warm', 'Warm'], ['soft', 'Soft white'], ['neutral', 'Neutral'], ['cool', 'Cool']], v => (set.lighting = v)),
+      this.rangeField('Exposure', set.brightness, v => (set.brightness = v), { min: 0.4, max: 2.2, step: 0.05, fmt: v => `${Math.round(v * 100)}%` }),
+      h('div', { class: 'field inline' }, h('label', {}, 'Render quality'), h('div', { class: 'seg small' }, [['high', 'Realistic'], ['fast', 'Fast']].map(([v, l]) =>
+        h('button', { class: this.scene.quality === v ? 'on' : '', onclick: () => { this.setQuality(v); this.renderPanel(); } }, l)))),
+      h('p', { class: 'muted' }, 'Each room\'s ceiling light can be changed by clicking the room. Add lamps from the Lighting section below.'),
+    ));
     out.push(this.section('Whole home',
       this.colorField('Paint every wall', st.rooms[0]?.wall || '#efe7d8', c => st.rooms.forEach(r => { r.wall = c; r.accents = {}; })),
       this.colorField('Baseboards & trim', set.trimColor, c => { set.trimColor = c; st.rooms.forEach(r => (r.baseboard = null)); }, TRIMS),
@@ -668,8 +690,6 @@ class App {
       this.colorField('Door frames', set.doorFrameColor, c => { set.doorFrameColor = c; st.openings.forEach(o => { if (o.type !== 'window') o.frameColor = null; }); }, TRIMS),
       this.colorField('Window frames', set.windowFrameColor, c => { set.windowFrameColor = c; st.openings.forEach(o => { if (o.type === 'window') o.frameColor = null; }); }, TRIMS),
       this.colorField('Ceilings', set.ceilingColor, c => { set.ceilingColor = c; st.rooms.forEach(r => (r.ceiling = null)); }, PAINTS.slice(0, 6)),
-      this.segField('Light bulbs', set.lighting, [['warm', 'Warm'], ['neutral', 'Neutral'], ['cool', 'Cool']], v => (set.lighting = v)),
-      this.rangeField('Brightness', set.brightness, v => (set.brightness = v), { min: 0.4, max: 2, step: 0.05, fmt: v => `${Math.round(v * 100)}%` }),
       this.numField('Ceiling height', set.wallHeight * 12, v => (set.wallHeight = Math.max(72, v) / 12), { min: 72, max: 240, step: 1, unit: 'in' }),
       this.numField('Door height', set.doorHeight * 12, v => (set.doorHeight = v / 12), { min: 60, max: 120, step: 1, unit: 'in' }),
       this.numField('Wall thickness', set.wallThickness * 12, v => (set.wallThickness = Math.max(2, v) / 12), { min: 2, max: 14, step: 0.5, unit: 'in' }),
@@ -684,7 +704,7 @@ class App {
 
   catalog(roomId) {
     const groups = {};
-    for (const [k, c] of Object.entries(CATALOG)) (groups[c.group] ||= []).push([k, c]);
+    for (const [k, c] of Object.entries(CATALOG)) if (!c.hidden) (groups[c.group] ||= []).push([k, c]);
     return this.section(roomId ? 'Add furniture to this room' : 'Add furniture',
       ...Object.entries(groups).map(([g, items]) => h('div', { class: 'catgroup' }, h('div', { class: 'catlabel' }, g),
         h('div', { class: 'cat' }, items.map(([k, c]) => h('button', { class: 'catbtn', onclick: () => this.addFurniture(k, roomId) }, h('span', { class: 'catsw', style: { background: c.c1, borderColor: c.c2 } }), c.label))))));
@@ -745,7 +765,42 @@ class App {
       this.colorField('Baseboards', r.baseboard || st.settings.trimColor, c => (r.baseboard = c), TRIMS),
       this.colorField('Ceiling', r.ceiling || st.settings.ceilingColor, c => (r.ceiling = c), PAINTS.slice(0, 8)),
     );
-    return [header, floorCard, wallCard, trimCard, this.catalog(r.id)];
+    const lt = (r.light = { type: 'flush', on: true, brightness: 1, bulb: null, finish: 'white', ...(r.light || {}) });
+    const lightCard = this.section('Lighting',
+      this.selectField('Ceiling fixture', lt.type, [['flush', 'Flush mount'], ['pendant', 'Pendant'], ['chandelier', 'Chandelier'], ['recessed', 'Recessed cans'], ['fan', 'Ceiling fan with light'], ['none', 'No ceiling light']], v => (lt.type = v)),
+      lt.type !== 'none' ? this.toggleField('Light on', lt.on !== false, v => (lt.on = v)) : null,
+      lt.type !== 'none' ? this.rangeField('Brightness', lt.brightness ?? 1, v => (lt.brightness = v), { min: 0.1, max: 2.5, step: 0.05, fmt: v => `${Math.round(v * 100)}%` }) : null,
+      lt.type !== 'none' ? this.segField('Bulb color', lt.bulb || '', [['', 'House'], ['warm', 'Warm'], ['soft', 'Soft'], ['neutral', 'Neutral'], ['cool', 'Cool']], v => (lt.bulb = v || null)) : null,
+      lt.type !== 'none' ? this.segField('Finish', lt.finish || 'white', [['white', 'White'], ['black', 'Black'], ['brass', 'Brass'], ['nickel', 'Nickel']], v => (lt.finish = v)) : null,
+      h('div', { class: 'btnrow' },
+        h('button', { class: 'btn small', onclick: () => this.addFurniture('lamp', r.id) }, '+ Floor lamp'),
+        h('button', { class: 'btn small', onclick: () => this.addFurniture('tablelamp', r.id) }, '+ Table lamp'),
+        h('button', { class: 'btn small', onclick: () => this.addFurniture('pendant', r.id) }, '+ Pendant'),
+        h('button', { class: 'btn small', onclick: () => this.addFurniture('sconce', r.id) }, '+ Sconce')),
+    );
+    return [header, lightCard, floorCard, wallCard, trimCard, this.catalog(r.id)];
+  }
+
+  setQuality(q) {
+    this.scene.setQuality(q);
+    try { localStorage.setItem(KEY + ':quality', q); } catch (e) { /* ignore */ }
+    this.changed({});
+  }
+
+  syncViewTools() {
+    const set = this.state.settings;
+    $('#timeRange').value = set.time ?? 14;
+    $('#timeVal').textContent = fmtTime(set.time ?? 14);
+    $('#lightsBtn').textContent = set.lightsOn !== false ? 'Lights: on' : 'Lights: off';
+    $('#lightsBtn').classList.toggle('on', set.lightsOn !== false);
+  }
+
+  bindViewTools() {
+    const r = $('#timeRange');
+    let pend = false;
+    r.addEventListener('input', () => { if (!pend) { this.checkpoint(); pend = true; } this.state.settings.time = parseFloat(r.value); this.syncViewTools(); this.changed({}); });
+    r.addEventListener('change', () => { pend = false; this.changed({ commit: true, panel: !this.sel }); });
+    $('#lightsBtn').onclick = () => { this.checkpoint(); const s2 = this.state.settings; s2.lightsOn = s2.lightsOn === false; this.syncViewTools(); this.changed({ commit: true, panel: !this.sel }); };
   }
 
   renderViewsSoon() { clearTimeout(this._rvT); this._rvT = setTimeout(() => this.renderViews(), 300); }
@@ -800,23 +855,54 @@ class App {
 
   furniturePanel(f) {
     const c = CATALOG[f.kind] || CATALOG.chair;
+    const spec = resolve(f);
+    const L = (f.kind === 'sofa' || f.kind === 'loveseat') && spec.o.style !== 'standard';
+    const dims = [];
+    if (f.kind === 'tv') dims.push(h('p', { class: 'muted' }, `${spec.o.tvSize}" TV · ${fmtFt(spec.w)} wide × ${fmtFt(spec.h)} tall`));
+    else {
+      dims.push(this.numField(c.wLabel || 'Width', spec.w * 12, v => (f.w = Math.max(2, v) / 12), { min: 2, max: 400, step: 1, unit: 'in' }));
+      dims.push(this.numField(L ? 'Chaise / return length' : c.dLabel || 'Depth', spec.d * 12, v => (f.d = Math.max(2, v) / 12), { min: 2, max: 400, step: 1, unit: 'in' }));
+      if (f.kind !== 'rug' && !c.fixedH) dims.push(this.numField('Height', spec.h * 12, v => (f.h = Math.max(1, v) / 12), { min: 1, max: 120, step: 1, unit: 'in' }));
+    }
+    const sizes = c.sizes ? h('div', { class: 'field' }, h('label', {}, 'Common sizes'), h('div', { class: 'chips wrap' }, c.sizes.map(([lab, d]) => {
+      const on = Object.entries(d).every(([k, v]) => Math.abs((spec[k] ?? 0) - v) < 0.05);
+      return h('button', { class: 'chip small' + (on ? ' on' : ''), onclick: () => { this.checkpoint(); Object.assign(f, d); this.changed({ commit: true, panel: true }); } }, lab);
+    }))) : null;
     const header = this.section(null,
-      h('div', { class: 'crumb' }, h('button', { class: 'linkish', onclick: () => this.select(null) }, '← All rooms'), h('span', {}, 'Furniture')),
-      h('h2', {}, c.label),
-      this.numField('Width', (f.w ?? c.w) * 12, v => (f.w = Math.max(2, v) / 12), { min: 2, max: 400, step: 1, unit: 'in' }),
-      this.numField('Depth', (f.d ?? c.d) * 12, v => (f.d = Math.max(2, v) / 12), { min: 2, max: 400, step: 1, unit: 'in' }),
-      f.kind !== 'rug' ? this.numField('Height', (f.h ?? c.h) * 12, v => (f.h = Math.max(1, v) / 12), { min: 1, max: 120, step: 1, unit: 'in' }) : null,
+      h('div', { class: 'crumb' }, h('button', { class: 'linkish', onclick: () => this.select(null) }, '← All rooms'), h('span', {}, c.group)),
+      h('h2', {}, c.label, f.kind === 'sofa' || f.kind === 'loveseat' ? h('small', {}, ` · ${fmtFt(spec.w)} long`) : null),
+      sizes, ...dims,
       this.rangeField('Rotation', f.rot || 0, v => (f.rot = v), { min: 0, max: 345, step: 15, fmt: v => `${v}°` }),
       h('div', { class: 'btnrow' },
         h('button', { class: 'btn', onclick: () => { this.checkpoint(); f.rot = ((f.rot || 0) + 90) % 360; this.changed({ commit: true, panel: true }); } }, 'Rotate 90°'),
         h('button', { class: 'btn', onclick: () => this.duplicate() }, 'Duplicate'),
         h('button', { class: 'btn danger', onclick: () => this.deleteSelected() }, 'Delete')),
     );
-    const colors = this.section('Colors',
-      this.colorField(c.l1 || 'Main', f.c1 ?? c.c1, v => (f.c1 = v), PAINTS),
-      this.colorField(c.l2 || 'Accent', f.c2 ?? c.c2, v => (f.c2 = v), TRIMS),
-    );
-    return [header, colors, h('p', { class: 'muted pad' }, 'Tip: drag the round handle in the plan to rotate, R rotates 90°, arrow keys nudge, Ctrl/Cmd + D duplicates.')];
+    const out = [header];
+    if (c.opts && c.opts.length) out.push(this.section(c.lamp ? 'Light' : 'Options', ...this.optionFields(f, c, spec)));
+    out.push(this.section('Colors',
+      this.colorField(c.l1 || 'Main', spec.c1, v => (f.c1 = v), PAINTS),
+      this.colorField(c.l2 || 'Accent', spec.c2, v => (f.c2 = v), TRIMS),
+    ));
+    out.push(h('p', { class: 'muted pad' }, 'Tip: drag the round handle in the plan to rotate, R rotates 90°, arrow keys nudge, Ctrl/Cmd + D duplicates.'));
+    return out;
+  }
+
+  optionFields(f, c, spec) {
+    f.o = f.o || {};
+    return c.opts.filter(op => !op.when || op.when(spec.o)).map(op => {
+      const cur = spec.o[op.key];
+      const set = v => { f.o[op.key] = v; if (op.apply) op.apply(f, v); };
+      switch (op.type) {
+        case 'seg': return this.segField(op.label, cur, op.choices, set);
+        case 'select': return this.selectField(op.label, String(cur), op.choices.map(([v, l]) => [String(v), l]), v => set(op.num ? Number(v) : v));
+        case 'toggle': return this.toggleField(op.label, cur, set, true);
+        case 'range': return this.rangeField(op.label, cur, set, { min: op.min, max: op.max, step: op.step, fmt: op.pct ? v => `${Math.round(v * 100)}%` : v => v });
+        case 'num': return this.numField(op.label, cur, set, { min: op.min, max: op.max, step: 1, unit: op.unit });
+        case 'color': return this.colorField(op.label, cur, set, PAINTS);
+        default: return null;
+      }
+    });
   }
 
   // ---------- global events

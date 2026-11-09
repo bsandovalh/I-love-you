@@ -19,6 +19,25 @@ will not work because browsers block ES modules on `file://`.
 6. **See it**: pick a room above the 3D view to stand in its doorway, in a corner,
    or look from above. Drag to look around. "Save picture" downloads the view.
 
+### Lighting and realism
+
+The 3D view renders with soft contact shadows (ambient occlusion), sunlight that
+comes in through your windows and moves with the **Time** slider, a sky outside,
+and a gentle glow on light bulbs. Each room has a ceiling light (flush mount,
+pendant, chandelier, recessed cans, ceiling fan or none) with on/off, brightness,
+bulb color and finish. Add floor lamps (drum, arc, tripod, uplight), table lamps,
+pendants and wall sconces; every lamp really lights the room. **Render quality**
+can be switched to Fast on slower phones.
+
+### Furniture options
+
+Sofas: standard, L sectional or sofa with chaise (left/right), length presets from
+5' to 10', track/rolled/slope/no arms, pillow/tight/tufted back, linen, velvet,
+bouclé or leather, wood/metal/skirted legs and throw pillows. TVs: 32" to 85" on a
+stand or wall mounted at any height, screen on or off. Beds in twin to cal king with
+five headboards. Dining tables with 0 to 8 chairs, rugs in six patterns and common
+sizes, coffee table shapes and tops, islands with bar stools and more.
+
 ### Multiple designs
 
 Every layout is its own saved design and autosaves as you work (stored in your

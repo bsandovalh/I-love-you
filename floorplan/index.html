@@ -98,6 +98,10 @@
     .chip.small { padding: 3px 10px; font-size: 12px; }
     #view3d { flex: 1; min-height: 0; position: relative; overflow: hidden; }
     #view3d canvas { display: block; }
+    .viewtools { position: absolute; left: 10px; bottom: 10px; display: flex; align-items: center; gap: 8px; background: rgba(255,253,250,.92); border: 1px solid var(--line); padding: 5px 6px 5px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600; box-shadow: var(--shadow); }
+    .viewtools input { width: 120px; accent-color: var(--accent); }
+    .viewtools #timeVal { min-width: 62px; color: var(--muted); font-weight: 500; }
+    .viewtools .chip.on { background: #f2b544; border-color: #f2b544; color: #2b2622; }
     .viewhelp { position: absolute; right: 10px; bottom: 10px; background: rgba(30,26,22,.62); color: #fff; padding: 5px 10px; border-radius: 999px; font-size: 12px; pointer-events: none; }
 
     /* panel */
@@ -119,6 +123,9 @@
     .field .val { color: var(--muted); font-weight: 500; }
     .field.inline { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
     .field.inline > label { margin: 0; }
+    .field.stack .seg { display: flex; flex-wrap: wrap; width: 100%; }
+    .field.stack .seg button { flex: 1 0 auto; }
+    .chips.wrap { flex-wrap: wrap; overflow: visible; }
     .field select { border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; background: #fff; max-width: 60%; }
     .field input[type=range] { width: 100%; accent-color: var(--accent); }
     .numwrap { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 8px; background: #fff; overflow: hidden; }
@@ -181,6 +188,7 @@
       #panel { border-right: 0; border-top: 1px solid var(--line); padding: 12px 16px; overflow: visible; }
       #layoutSeg [data-l="split"] { display: none; }
       .tool { min-width: 52px; padding: 4px 6px; }
+      .viewhelp { display: none; } .viewtools input { width: 90px; }
     }
   </style>
   <script type="importmap">
@@ -189,7 +197,9 @@
         "three": "./vendor/three.module.min.js",
         "three/addons/controls/OrbitControls.js": "./vendor/OrbitControls.js",
         "three/addons/environments/RoomEnvironment.js": "./vendor/RoomEnvironment.js",
-        "three/addons/geometries/RoundedBoxGeometry.js": "./vendor/RoundedBoxGeometry.js"
+        "three/addons/geometries/RoundedBoxGeometry.js": "./vendor/RoundedBoxGeometry.js",
+        "three/addons/postprocessing/": "./vendor/jsm/postprocessing/",
+        "three/addons/lights/": "./vendor/jsm/lights/"
       }
     }
   </script>
@@ -223,6 +233,12 @@
         <div class="viewbar" id="viewbar"></div>
         <div id="view3d"></div>
         <div class="viewhelp" id="viewhelp"></div>
+        <div class="viewtools">
+          <label for="timeRange">Time</label>
+          <input type="range" id="timeRange" min="5" max="23.5" step="0.25">
+          <span id="timeVal"></span>
+          <button id="lightsBtn" class="chip small">Lights</button>
+        </div>
       </section>
     </main>
   </div>

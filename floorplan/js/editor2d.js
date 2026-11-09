@@ -1,6 +1,6 @@
 // 2D plan editor: trace rooms over the screenshot, place doors, windows and furniture.
 import { centroid, area, pointInPoly, nearestEdge, matchOpening, edgeInfo, fmtFt, bbox, projectOnSegment } from './geom.js';
-import { CATALOG } from './furniture.js';
+import { CATALOG, resolve, footprint } from './furniture.js';
 import { newRoom, newOpening, uid } from './state.js';
 
 const ACCENT = '#d9662b';
@@ -114,7 +114,7 @@ export class PlanEditor {
     }
     return null;
   }
-  fspec(f) { const c = CATALOG[f.kind] || CATALOG.chair; return { w: f.w ?? c.w, d: f.d ?? c.d, h: f.h ?? c.h, c1: f.c1 ?? c.c1, c2: f.c2 ?? c.c2 }; }
+  fspec(f) { return resolve(f); }
   openingGeom(o) {
     const S = this.st.scale;
     const ms = matchOpening(this.st.rooms, o, Math.max(1.6, this.st.settings.wallThickness * 3) * S);
@@ -452,24 +452,32 @@ export class PlanEditor {
       if (r) { const a = r.pts[he.i], b = r.pts[(he.i + 1) % r.pts.length]; g.strokeStyle = ACCENT; g.lineWidth = 8 / z; g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); }
     }
 
-    // furniture
-    for (const f of s.furniture) {
+    // furniture (rugs first so they sit under everything)
+    const order = s.furniture.slice().sort((a, b) => (b.kind === 'rug') - (a.kind === 'rug'));
+    for (const f of order) {
       const spec = this.fspec(f), w = spec.w * S, d = spec.d * S;
       const isSel = sel && sel.type === 'furniture' && sel.id === f.id;
       g.save(); g.translate(f.x, f.y); g.rotate(((f.rot || 0) * Math.PI) / 180);
-      if (f.kind === 'rug') {
-        g.fillStyle = hexA(spec.c2, 0.55); g.fillRect(-w / 2, -d / 2, w, d);
-        g.fillStyle = hexA(spec.c1, 0.6); g.fillRect(-w / 2 + 0.25 * S, -d / 2 + 0.25 * S, w - 0.5 * S, d - 0.5 * S);
-      } else if (['plant', 'lamp', 'sidetable', 'roundtable'].includes(f.kind)) {
-        g.beginPath(); g.ellipse(0, 0, w / 2, d / 2, 0, 0, Math.PI * 2);
-        g.fillStyle = hexA(spec.c1, 0.92); g.fill(); g.strokeStyle = '#2f2b28'; g.lineWidth = 1.2 / z; g.stroke();
-      } else {
-        g.fillStyle = hexA(spec.c1, 0.92); g.fillRect(-w / 2, -d / 2, w, d);
-        g.strokeStyle = '#2f2b28'; g.lineWidth = 1.2 / z; g.strokeRect(-w / 2, -d / 2, w, d);
+      const pieces = footprint(f);
+      for (const pc of pieces) {
+        const px = pc.x * S, pz = pc.z * S, pw = pc.w * S, pd = pc.d * S;
+        g.beginPath();
+        if (pc.round) g.ellipse(px, pz, pw / 2, pd / 2, 0, 0, Math.PI * 2); else g.rect(px - pw / 2, pz - pd / 2, pw, pd);
+        if (f.kind === 'rug') {
+          g.fillStyle = hexA(spec.c1, 0.6); g.fill();
+          g.strokeStyle = hexA(spec.c2, 0.8); g.lineWidth = 0.25 * S; g.stroke();
+          continue;
+        }
+        const lamp = CATALOG[f.kind] && CATALOG[f.kind].lamp;
+        g.fillStyle = pc.chair ? hexA(spec.o.chairColor || spec.c1, 0.85) : hexA(lamp ? '#ffe2a8' : spec.c1, 0.92);
+        g.fill(); g.strokeStyle = '#2f2b28'; g.lineWidth = 1.2 / z; g.stroke();
+        if (lamp && spec.o.on !== false) { g.beginPath(); g.arc(px, pz, Math.min(pw, pd) * 0.18, 0, Math.PI * 2); g.fillStyle = '#f2b544'; g.fill(); }
+      }
+      if (!['rug', 'plant', 'lamp', 'tablelamp', 'pendant', 'sidetable', 'roundtable'].includes(f.kind)) {
         g.lineWidth = 3 / z; g.strokeStyle = hexA(spec.c2, 1);
         g.beginPath(); g.moveTo(-w / 2, d / 2); g.lineTo(w / 2, d / 2); g.stroke();
-        if (f.kind.includes('bed')) { g.fillStyle = 'rgba(255,255,255,0.85)'; const pw = w > 4 * S ? w / 2 - 0.3 * S : w - 0.5 * S; const n = w > 4 * S ? 2 : 1; for (let i = 0; i < n; i++) g.fillRect(n === 1 ? -pw / 2 : i ? 0.1 * S : -pw - 0.1 * S, -d / 2 + 0.35 * S, pw, 1.1 * S); }
       }
+      if (f.kind.includes('bed')) { g.fillStyle = 'rgba(255,255,255,0.85)'; const pw = w > 4 * S ? w / 2 - 0.3 * S : w - 0.5 * S; const n = w > 4 * S ? 2 : 1; for (let i = 0; i < n; i++) g.fillRect(n === 1 ? -pw / 2 : i ? 0.1 * S : -pw - 0.1 * S, -d / 2 + 0.35 * S, pw, 1.1 * S); }
       if (isSel) { g.strokeStyle = ACCENT; g.lineWidth = 2.5 / z; g.strokeRect(-w / 2 - 2 / z, -d / 2 - 2 / z, w + 4 / z, d + 4 / z); }
       g.restore();
     }
