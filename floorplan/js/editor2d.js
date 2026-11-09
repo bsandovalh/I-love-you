@@ -138,6 +138,18 @@ export class PlanEditor {
   }
   selRoom() { const s = this.app.sel; return s && s.type === 'room' ? this.st.rooms.find(r => r.id === s.id) : null; }
   selFurn() { const s = this.app.sel; return s && s.type === 'furniture' ? this.st.furniture.find(f => f.id === s.id) : null; }
+  // Resize handles at corners and edge midpoints (local sx, sy in -1..1).
+  sizeHandles(f) {
+    if (f.kind === 'tv') return [];
+    const spec = this.fspec(f), S = this.st.scale, a = ((f.rot || 0) * Math.PI) / 180;
+    const out = [];
+    for (const sx of [-1, 0, 1]) for (const sy of [-1, 0, 1]) {
+      if (!sx && !sy) continue;
+      const lx = (sx * spec.w * S) / 2, ly = (sy * spec.d * S) / 2;
+      out.push({ sx, sy, x: f.x + lx * Math.cos(a) - ly * Math.sin(a), y: f.y + lx * Math.sin(a) + ly * Math.cos(a) });
+    }
+    return out;
+  }
   rotHandle(f) {
     const spec = this.fspec(f), S = this.st.scale, a = ((f.rot || 0) * Math.PI) / 180;
     const off = (spec.d * S) / 2 + 22 / this.z;
@@ -198,6 +210,16 @@ export class PlanEditor {
         if (sf) {
           const h = this.toScr(this.rotHandle(sf));
           if (Math.hypot(h.x - sp.x, h.y - sp.y) < 10) { this.drag = { type: 'rotate', f: sf, start: sp }; return; }
+          for (const hd of this.sizeHandles(sf)) {
+            const hs = this.toScr(hd);
+            if (Math.hypot(hs.x - sp.x, hs.y - sp.y) < 9) {
+              const spec = this.fspec(sf), S = this.st.scale, a = ((sf.rot || 0) * Math.PI) / 180;
+              const ax = (-hd.sx * spec.w * S) / 2, ay = (-hd.sy * spec.d * S) / 2;
+              const anchor = { x: sf.x + ax * Math.cos(a) - ay * Math.sin(a), y: sf.y + ax * Math.sin(a) + ay * Math.cos(a) };
+              this.drag = { type: 'resize', f: sf, hd, anchor, a, w: spec.w, d: spec.d, start: sp };
+              return;
+            }
+          }
         }
         const o = this.openingAt(sp);
         if (o) { this.app.select({ type: 'opening', id: o.id }); this.drag = { type: 'opening', o, start: sp }; return; }
@@ -275,6 +297,8 @@ export class PlanEditor {
       if (this.mode === 'select') {
         let cur = 'default';
         if (this.openingAt(sp) || this.furnAt(p)) cur = 'move';
+        const sf2 = this.selFurn();
+        if (sf2) for (const hd of this.sizeHandles(sf2)) { const q = this.toScr(hd); if (Math.hypot(q.x - sp.x, q.y - sp.y) < 9) cur = 'crosshair'; }
         this.c.style.cursor = cur;
       }
       this.draw(); return;
@@ -306,6 +330,25 @@ export class PlanEditor {
         if (!moved && !d.changed) return;
         begin();
         d.f.x = p.x - d.ox; d.f.y = p.y - d.oy;
+        this.app.changed({});
+        break;
+      }
+      case 'resize': {
+        if (!moved && !d.changed) return;
+        begin();
+        const S = this.st.scale, { hd, anchor, a } = d;
+        const vx = p.x - anchor.x, vy = p.y - anchor.y;
+        const lx = (vx * Math.cos(a) + vy * Math.sin(a)) / S, ly = (-vx * Math.sin(a) + vy * Math.cos(a)) / S;
+        const snap = v => (e.shiftKey ? Math.round(v * 24) / 24 : Math.round(v * 12) / 12); // 1" (or 1/2" with Shift)
+        let w = d.w, dd = d.d;
+        if (hd.sx) w = Math.max(0.5, snap(hd.sx * lx));
+        if (hd.sy) dd = Math.max(0.5, snap(hd.sy * ly));
+        // keep aspect ratio on corners when Alt is held
+        if (hd.sx && hd.sy && e.altKey) { const k = Math.max(w / d.w, dd / d.d); w = snap(d.w * k); dd = snap(d.d * k); }
+        d.f.w = w; d.f.d = dd;
+        const ox = hd.sx ? (hd.sx * w * S) / 2 : 0, oy = hd.sy ? (hd.sy * dd * S) / 2 : 0;
+        d.f.x = anchor.x + ox * Math.cos(a) - oy * Math.sin(a);
+        d.f.y = anchor.y + ox * Math.sin(a) + oy * Math.cos(a);
         this.app.changed({});
         break;
       }
@@ -348,7 +391,7 @@ export class PlanEditor {
       const len = Math.hypot(d.b.x - d.a.x, d.b.y - d.a.y);
       if (len * this.z > 10) this.app.calibrate(len, d);
     } else if (d.changed) {
-      this.app.changed({ commit: true });
+      this.app.changed({ commit: true, panel: d.type === 'resize' || d.type === 'rotate' });
     }
     this.draw();
   }
@@ -555,6 +598,20 @@ export class PlanEditor {
       g.strokeStyle = ACCENT; g.lineWidth = 1.5; g.beginPath(); g.moveTo(c.x, c.y); g.lineTo(h.x, h.y); g.stroke();
       g.beginPath(); g.arc(h.x, h.y, 7, 0, Math.PI * 2); g.fillStyle = '#fff'; g.fill(); g.stroke();
       g.beginPath(); g.arc(h.x, h.y, 3.5, -2.2, 1.6); g.stroke();
+      for (const hd of this.sizeHandles(sf)) {
+        const q = this.toScr(hd);
+        g.fillStyle = '#fff'; g.strokeStyle = ACCENT; g.lineWidth = 1.5;
+        if (hd.sx && hd.sy) { g.fillRect(q.x - 4.5, q.y - 4.5, 9, 9); g.strokeRect(q.x - 4.5, q.y - 4.5, 9, 9); }
+        else { g.beginPath(); g.arc(q.x, q.y, 4.5, 0, Math.PI * 2); g.fill(); g.stroke(); }
+      }
+      const spec = this.fspec(sf);
+      const txt = `${fmtFt(spec.w)} × ${fmtFt(spec.d)}`;
+      g.font = '600 11px Inter, system-ui, sans-serif';
+      const tw = g.measureText(txt).width + 12;
+      const ty = Math.min(...this.sizeHandles(sf).map(q => this.toScr(q).y), c.y) - 18;
+      g.fillStyle = d && d.type === 'resize' ? ACCENT : '#2b2622';
+      roundRect(g, c.x - tw / 2, ty - 9, tw, 18, 9); g.fill();
+      g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, c.x, ty);
     }
     if (d && d.type === 'cal') this.lenLabel(d.a, d.b, true);
     if (d && d.type === 'rect') {

@@ -13,6 +13,10 @@ const LAMP_OPTS = [
 ];
 const TV_SIZES = [[0, 'No TV'], [32, '32"'], [43, '43"'], [50, '50"'], [55, '55"'], [65, '65"'], [75, '75"'], [85, '85"']];
 const tvW = s => (s * 0.8716) / 12, tvH = s => (s * 0.4903) / 12;
+// Size preset in inches -> feet: [label, {w, d, h}]
+const IN = (label, w, d, h, extra) => [label, { w: w / 12, ...(d != null ? { d: d / 12 } : {}), ...(h != null ? { h: h / 12 } : {}), ...(extra || {}) }];
+const HANDLE_OPT = { key: 'handles', label: 'Hardware', type: 'seg', def: 'knob', choices: [['knob', 'Knobs'], ['bar', 'Bar pulls'], ['none', 'Handleless']] };
+const CASE_LEGS = { key: 'legs', label: 'Base', type: 'seg', def: 'short', choices: [['tall', 'Tall legs'], ['short', 'Short legs'], ['plinth', 'Solid base']] };
 const SEAT_FABRICS = [['linen', 'Linen'], ['velvet', 'Velvet'], ['boucle', 'Bouclé'], ['leather', 'Leather']];
 
 const SOFA_OPTS = [
@@ -40,23 +44,26 @@ const BED_OPTS = [
 export const CATALOG = {
   sofa: { label: 'Sofa', group: 'Living', w: 7.5, d: 3.2, h: 2.8, c1: '#8d97a3', c2: '#5a4030', l1: 'Upholstery', l2: 'Legs', wLabel: 'Length', dLabel: 'Depth', opts: SOFA_OPTS, sizes: SOFA_SIZES },
   loveseat: { label: 'Loveseat', group: 'Living', w: 5.2, d: 3.1, h: 2.8, c1: '#b48a6c', c2: '#3b2f28', l1: 'Upholstery', l2: 'Legs', wLabel: 'Length', opts: SOFA_OPTS, sizes: SOFA_SIZES },
-  armchair: { label: 'Armchair', group: 'Living', w: 3, d: 3.1, h: 2.8, c1: '#c9b79c', c2: '#3b2f28', l1: 'Upholstery', l2: 'Legs', opts: SOFA_OPTS.filter(o => !['style', 'corner', 'seatDepth', 'seats'].includes(o.key)).map(o => (o.key === 'pillows' ? { ...o, def: 0, choices: [[0, 'None'], [1, '1']] } : o)) },
+  armchair: { label: 'Armchair', group: 'Living', w: 3, d: 3.1, h: 2.8, c1: '#c9b79c', c2: '#3b2f28', l1: 'Upholstery', l2: 'Legs', sizes: [IN('Accent', 28, 30, 32), IN('Club', 34, 36, 32), IN('Oversized', 42, 40, 34)], opts: SOFA_OPTS.filter(o => !['style', 'corner', 'seatDepth', 'seats'].includes(o.key)).map(o => (o.key === 'pillows' ? { ...o, def: 0, choices: [[0, 'None'], [1, '1']] } : o)) },
   coffee: { label: 'Coffee table', group: 'Living', w: 4, d: 2, h: 1.5, c1: '#9b7653', c2: '#2d2a27', l1: 'Top', l2: 'Legs',
+    sizes: [IN('Small 36"', 36, 20, 16), IN('Standard 48"', 48, 24, 18), IN('Large 54"', 54, 30, 17), IN('Round 36"', 36, 36, 16, { o: { shape: 'round' } }), IN('Oval 48"', 48, 28, 16, { o: { shape: 'oval' } })],
     opts: [{ key: 'shape', label: 'Shape', type: 'seg', def: 'rect', choices: [['rect', 'Rectangle'], ['round', 'Round'], ['oval', 'Oval']] }, { key: 'top', label: 'Top', type: 'seg', def: 'wood', choices: [['wood', 'Wood'], ['marble', 'Marble'], ['glass', 'Glass']] }] },
-  sidetable: { label: 'Side table', group: 'Living', w: 1.6, d: 1.6, h: 2, c1: '#c7b299', c2: '#2d2a27', l1: 'Top', l2: 'Base' },
-  tvstand: { label: 'TV + stand', group: 'Living', w: 5.5, d: 1.4, h: 1.8, c1: '#5e4636', c2: '#141416', l1: 'Stand', l2: 'TV frame',
+  sidetable: { label: 'Side table', group: 'Living', w: 1.6, d: 1.6, h: 2, c1: '#c7b299', c2: '#2d2a27', l1: 'Top', l2: 'Base', sizes: [IN('Small 16"', 16, 16, 22), IN('Standard 20"', 20, 20, 24), IN('Large 24"', 24, 24, 26)] },
+  tvstand: { label: 'TV + stand', group: 'Living', w: 5.5, d: 1.4, h: 1.8, c1: '#5e4636', c2: '#141416', l1: 'Stand', l2: 'TV frame', sizes: [IN('48" stand', 48, 16, 22), IN('60" stand', 60, 16, 22), IN('72" stand', 72, 17, 22), IN('84" stand', 84, 18, 20)],
     opts: [{ key: 'tvSize', label: 'TV size', type: 'select', def: 55, choices: TV_SIZES, num: true }, { key: 'screen', label: 'Screen on', type: 'toggle', def: false }, { key: 'doors', label: 'Stand', type: 'seg', def: 'doors', choices: [['doors', 'Doors'], ['open', 'Open shelves']] }] },
   tv: { label: 'Wall TV', group: 'Living', w: tvW(65) + 0.05, d: 0.3, h: tvH(65), c1: '#141416', c2: '#141416', l1: 'Frame', l2: 'Frame',
     opts: [{ key: 'tvSize', label: 'TV size', type: 'select', def: 65, choices: TV_SIZES.slice(1), num: true, apply(f, v) { f.w = tvW(v) + 0.05; f.h = tvH(v); } },
       { key: 'mount', label: 'Center height', type: 'num', unit: 'in', def: 56, min: 30, max: 90 }, { key: 'screen', label: 'Screen on', type: 'toggle', def: false }], fixedH: true },
-  bookshelf: { label: 'Bookshelf', group: 'Living', w: 3, d: 1, h: 6.4, c1: '#efeae1', c2: '#7a6655', l1: 'Shelf', l2: 'Books' },
+  bookshelf: { label: 'Bookshelf', group: 'Living', w: 3, d: 1, h: 6.4, c1: '#efeae1', c2: '#7a6655', l1: 'Shelf', l2: 'Books',
+    sizes: [IN('Narrow', 24, 12, 72), IN('Standard', 36, 12, 72), IN('Wide', 48, 14, 72), IN('Low', 36, 12, 36), IN('Tall', 36, 12, 84)],
+    opts: [{ key: 'shelves', label: 'Shelves', type: 'seg', def: 0, choices: [[0, 'Auto'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6']] }, { key: 'books', label: 'Fill', type: 'seg', def: 'full', choices: [['full', 'Lots of books'], ['some', 'A few'], ['empty', 'Empty']] }] },
   rug: { label: 'Rug', group: 'Living', w: 8, d: 5, h: 0.04, c1: '#c9b9a0', c2: '#6f5e4c', l1: 'Field', l2: 'Pattern',
     opts: [{ key: 'pattern', label: 'Pattern', type: 'select', def: 'border', choices: [['solid', 'Solid'], ['border', 'Border'], ['stripes', 'Stripes'], ['trellis', 'Trellis'], ['vintage', 'Vintage'], ['shag', 'Shag']] }, { key: 'round', label: 'Round', type: 'toggle', def: false }],
     sizes: [['5x8', { w: 8, d: 5 }], ['6x9', { w: 9, d: 6 }], ['8x10', { w: 10, d: 8 }], ['9x12', { w: 12, d: 9 }], ['Runner', { w: 8, d: 2.5 }]] },
-  plant: { label: 'Plant', group: 'Living', w: 1.6, d: 1.6, h: 4.5, c1: '#4f7a4a', c2: '#e2d8cb', l1: 'Leaves', l2: 'Pot' },
-  lamp: { label: 'Floor lamp', group: 'Lighting', w: 1.4, d: 1.4, h: 5.5, c1: '#f2e6cf', c2: '#2d2a27', l1: 'Shade', l2: 'Base', lamp: true,
+  plant: { label: 'Plant', group: 'Living', w: 1.6, d: 1.6, h: 4.5, c1: '#4f7a4a', c2: '#e2d8cb', l1: 'Leaves', l2: 'Pot', sizes: [IN('Small', 12, 12, 24), IN('Medium', 19, 19, 54), IN('Tall', 24, 24, 78)] },
+  lamp: { label: 'Floor lamp', group: 'Lighting', w: 1.4, d: 1.4, h: 5.5, c1: '#f2e6cf', c2: '#2d2a27', l1: 'Shade', l2: 'Base', lamp: true, sizes: [IN('Short 58"', 16, 16, 58), IN('Standard 66"', 17, 17, 66), IN('Tall 72"', 18, 18, 72)],
     opts: [{ key: 'style', label: 'Style', type: 'seg', def: 'drum', choices: [['drum', 'Drum'], ['arc', 'Arc'], ['tripod', 'Tripod'], ['torchiere', 'Uplight']] }, ...LAMP_OPTS] },
-  tablelamp: { label: 'Table lamp', group: 'Lighting', w: 1.2, d: 1.2, h: 2, c1: '#f4ead8', c2: '#c9a27a', l1: 'Shade', l2: 'Base', lamp: true,
+  tablelamp: { label: 'Table lamp', group: 'Lighting', w: 1.2, d: 1.2, h: 2, c1: '#f4ead8', c2: '#c9a27a', l1: 'Shade', l2: 'Base', lamp: true, sizes: [IN('Small', 11, 11, 18), IN('Standard', 14, 14, 24), IN('Large', 17, 17, 30)],
     opts: [{ key: 'style', label: 'Style', type: 'seg', def: 'ceramic', choices: [['ceramic', 'Ceramic'], ['column', 'Column'], ['mushroom', 'Mushroom']] },
       { key: 'elev', label: 'Sits at height', type: 'num', unit: 'in', def: 24, min: 0, max: 48 }, ...LAMP_OPTS] },
   pendant: { label: 'Pendant light', group: 'Lighting', w: 1.4, d: 1.4, h: 1.2, c1: '#1f1f21', c2: '#c9a86a', l1: 'Shade', l2: 'Fittings', lamp: true, ceiling: true,
@@ -67,24 +74,30 @@ export const CATALOG = {
   bed: { label: 'Bed', group: 'Bedroom', w: 5.25, d: 7, h: 4, c1: '#e9e4da', c2: '#7a5a43', l1: 'Bedding', l2: 'Frame', opts: BED_OPTS, sizes: BED_SIZES },
   kingbed: { label: 'King bed', group: 'Bedroom', w: 6.65, d: 7, h: 4, c1: '#dfe3e6', c2: '#3a3a3c', l1: 'Bedding', l2: 'Frame', opts: BED_OPTS, sizes: BED_SIZES, hidden: true },
   twinbed: { label: 'Twin bed', group: 'Bedroom', w: 3.4, d: 6.75, h: 3.2, c1: '#e7dccb', c2: '#c9b79c', l1: 'Bedding', l2: 'Frame', opts: BED_OPTS, sizes: BED_SIZES, hidden: true },
-  nightstand: { label: 'Nightstand', group: 'Bedroom', w: 1.8, d: 1.4, h: 2, c1: '#8a6a50', c2: '#c9a86a', l1: 'Wood', l2: 'Knobs' },
-  dresser: { label: 'Dresser', group: 'Bedroom', w: 5, d: 1.6, h: 2.8, c1: '#8a6a50', c2: '#c9a86a', l1: 'Wood', l2: 'Knobs' },
-  wardrobe: { label: 'Wardrobe', group: 'Bedroom', w: 4, d: 2, h: 6.6, c1: '#ece7de', c2: '#b9a07c', l1: 'Body', l2: 'Handles' },
+  nightstand: { label: 'Nightstand', group: 'Bedroom', w: 1.8, d: 1.4, h: 2, c1: '#8a6a50', c2: '#c9a86a', l1: 'Wood', l2: 'Hardware',
+    sizes: [IN('Narrow 16"', 16, 15, 24), IN('Standard 22"', 22, 16, 26), IN('Wide 28"', 28, 18, 26), IN('Tall 20"', 20, 16, 30)],
+    opts: [{ key: 'layout', label: 'Front', type: 'seg', def: 'drawers2', choices: [['drawer1', '1 drawer + shelf'], ['drawers2', '2 drawers'], ['drawers3', '3 drawers'], ['open', 'Open shelves']] }, CASE_LEGS, HANDLE_OPT] },
+  dresser: { label: 'Dresser', group: 'Bedroom', w: 5, d: 1.6, h: 2.8, c1: '#8a6a50', c2: '#c9a86a', l1: 'Wood', l2: 'Hardware',
+    sizes: [IN('Tall chest', 34, 18, 50), IN('Standard 60"', 60, 19, 34), IN('Long 72"', 72, 20, 32), IN('Low 66"', 66, 18, 28)],
+    opts: [{ key: 'rows', label: 'Drawer rows', type: 'seg', def: 0, choices: [[0, 'Auto'], [2, '2'], [3, '3'], [4, '4'], [5, '5']] }, CASE_LEGS, HANDLE_OPT] },
+  wardrobe: { label: 'Wardrobe', group: 'Bedroom', w: 4, d: 2, h: 6.6, c1: '#ece7de', c2: '#b9a07c', l1: 'Body', l2: 'Handles', sizes: [IN('Small 36"', 36, 22, 72), IN('Medium 48"', 48, 24, 78), IN('Large 72"', 72, 24, 84)] },
   dining: { label: 'Dining table', group: 'Dining', w: 6, d: 3.3, h: 2.5, c1: '#9b7653', c2: '#2d2a27', l1: 'Top', l2: 'Legs',
     opts: [{ key: 'chairs', label: 'Chairs', type: 'seg', def: 6, choices: [[0, '0'], [2, '2'], [4, '4'], [6, '6'], [8, '8']] }, { key: 'chairStyle', label: 'Chair style', type: 'seg', def: 'wood', choices: [['wood', 'Wood'], ['upholstered', 'Upholstered']] }, { key: 'chairColor', label: 'Chair color', type: 'color', def: '#c49a6c' }],
     sizes: [['4 seat', { w: 4.5, d: 3 }], ['6 seat', { w: 6, d: 3.3 }], ['8 seat', { w: 8, d: 3.5 }]] },
-  roundtable: { label: 'Round table', group: 'Dining', w: 3.6, d: 3.6, h: 2.5, c1: '#e7e1d7', c2: '#2d2a27', l1: 'Top', l2: 'Base',
+  roundtable: { label: 'Round table', group: 'Dining', w: 3.6, d: 3.6, h: 2.5, c1: '#e7e1d7', c2: '#2d2a27', l1: 'Top', l2: 'Base', sizes: [IN('36"', 36, 36, 30), IN('42"', 42, 42, 30), IN('48"', 48, 48, 30), IN('60"', 60, 60, 30)],
     opts: [{ key: 'chairs', label: 'Chairs', type: 'seg', def: 4, choices: [[0, '0'], [2, '2'], [3, '3'], [4, '4'], [5, '5']] }, { key: 'chairStyle', label: 'Chair style', type: 'seg', def: 'upholstered', choices: [['wood', 'Wood'], ['upholstered', 'Upholstered']] }, { key: 'chairColor', label: 'Chair color', type: 'color', def: '#cdbfa8' }] },
-  chair: { label: 'Chair', group: 'Dining', w: 1.6, d: 1.8, h: 2.9, c1: '#c49a6c', c2: '#c49a6c', l1: 'Seat', l2: 'Frame', opts: [{ key: 'chairStyle', label: 'Style', type: 'seg', def: 'wood', choices: [['wood', 'Wood'], ['upholstered', 'Upholstered']] }] },
-  desk: { label: 'Desk', group: 'Office', w: 4.5, d: 2, h: 2.5, c1: '#d8c2a0', c2: '#2d2a27', l1: 'Top', l2: 'Legs' },
-  counter: { label: 'Kitchen counter', group: 'Kitchen', w: 8, d: 2.1, h: 3, c1: '#f0ede6', c2: '#cfcac2', l1: 'Cabinets', l2: 'Countertop', opts: [{ key: 'sink', label: 'Sink', type: 'toggle', def: false }] },
-  upper: { label: 'Upper cabinets', group: 'Kitchen', w: 6, d: 1.1, h: 2.6, c1: '#f0ede6', c2: '#b9a07c', l1: 'Cabinets', l2: 'Handles' },
-  island: { label: 'Kitchen island', group: 'Kitchen', w: 6, d: 3, h: 3, c1: '#4f5f6f', c2: '#efeeea', l1: 'Cabinets', l2: 'Countertop', opts: [{ key: 'stools', label: 'Bar stools', type: 'seg', def: 3, choices: [[0, '0'], [2, '2'], [3, '3'], [4, '4']] }] },
-  fridge: { label: 'Fridge', group: 'Kitchen', w: 3, d: 2.6, h: 6, c1: '#c9cbce', c2: '#8d9094', l1: 'Body', l2: 'Handles' },
-  stove: { label: 'Stove', group: 'Kitchen', w: 2.5, d: 2.2, h: 3, c1: '#c9cbce', c2: '#1b1b1d', l1: 'Body', l2: 'Cooktop' },
-  bathtub: { label: 'Bathtub', group: 'Bath', w: 5, d: 2.5, h: 1.8, c1: '#f7f7f5', c2: '#c9cbce', l1: 'Tub', l2: 'Faucet' },
+  chair: { label: 'Chair', group: 'Dining', w: 1.6, d: 1.8, h: 2.9, c1: '#c49a6c', c2: '#c49a6c', l1: 'Seat', l2: 'Frame', sizes: [IN('Standard', 18, 21, 35), IN('Wide', 22, 23, 36)], opts: [{ key: 'chairStyle', label: 'Style', type: 'seg', def: 'wood', choices: [['wood', 'Wood'], ['upholstered', 'Upholstered']] }] },
+  desk: { label: 'Desk', group: 'Office', w: 4.5, d: 2, h: 2.5, c1: '#d8c2a0', c2: '#2d2a27', l1: 'Top', l2: 'Legs',
+    sizes: [IN('Compact 40"', 40, 20, 30), IN('Standard 48"', 48, 24, 30), IN('Large 60"', 60, 30, 30), IN('Standing', 48, 24, 42)],
+    opts: [{ key: 'drawers', label: 'Drawers', type: 'seg', def: 'right', choices: [['none', 'None'], ['left', 'Left'], ['right', 'Right']] }, { key: 'legs', label: 'Legs', type: 'seg', def: 'metal', choices: [['metal', 'Metal'], ['wood', 'Wood'], ['panel', 'Panel']] }] },
+  counter: { label: 'Kitchen counter', group: 'Kitchen', w: 8, d: 2.1, h: 3, c1: '#f0ede6', c2: '#cfcac2', l1: 'Cabinets', l2: 'Countertop', sizes: [IN("4'", 48), IN("6'", 72), IN("8'", 96), IN("10'", 120), IN("12'", 144)], opts: [{ key: 'sink', label: 'Sink', type: 'toggle', def: false }] },
+  upper: { label: 'Upper cabinets', group: 'Kitchen', w: 6, d: 1.1, h: 2.6, c1: '#f0ede6', c2: '#b9a07c', l1: 'Cabinets', l2: 'Handles', sizes: [IN("3'", 36), IN("6'", 72), IN("8'", 96), IN("10'", 120)] },
+  island: { label: 'Kitchen island', group: 'Kitchen', w: 6, d: 3, h: 3, c1: '#4f5f6f', c2: '#efeeea', l1: 'Cabinets', l2: 'Countertop', sizes: [IN("4'", 48, 30), IN("6'", 72, 36), IN("8'", 96, 42)], opts: [{ key: 'stools', label: 'Bar stools', type: 'seg', def: 3, choices: [[0, '0'], [2, '2'], [3, '3'], [4, '4']] }] },
+  fridge: { label: 'Fridge', group: 'Kitchen', w: 3, d: 2.6, h: 6, c1: '#c9cbce', c2: '#8d9094', l1: 'Body', l2: 'Handles', sizes: [IN('30"', 30, 30, 66), IN('33"', 33, 31, 69), IN('36"', 36, 31, 70)] },
+  stove: { label: 'Stove', group: 'Kitchen', w: 2.5, d: 2.2, h: 3, c1: '#c9cbce', c2: '#1b1b1d', l1: 'Body', l2: 'Cooktop', sizes: [IN('24"', 24, 26, 36), IN('30"', 30, 27, 36), IN('36"', 36, 28, 36)] },
+  bathtub: { label: 'Bathtub', group: 'Bath', w: 5, d: 2.5, h: 1.8, c1: '#f7f7f5', c2: '#c9cbce', l1: 'Tub', l2: 'Faucet', sizes: [IN('60"', 60, 30, 20), IN('66"', 66, 32, 22), IN('72"', 72, 36, 22)] },
   toilet: { label: 'Toilet', group: 'Bath', w: 1.6, d: 2.4, h: 2.6, c1: '#f7f7f5', c2: '#c9cbce', l1: 'Porcelain', l2: 'Handle' },
-  vanity: { label: 'Vanity', group: 'Bath', w: 3, d: 1.8, h: 2.8, c1: '#3f5245', c2: '#efeeea', l1: 'Cabinet', l2: 'Top' },
+  vanity: { label: 'Vanity', group: 'Bath', w: 3, d: 1.8, h: 2.8, c1: '#3f5245', c2: '#efeeea', l1: 'Cabinet', l2: 'Top', sizes: [IN('24"', 24, 20, 34), IN('30"', 30, 21, 34), IN('36"', 36, 22, 34), IN('48"', 48, 22, 34), IN('60"', 60, 22, 34)] },
   washer: { label: 'Washer/Dryer', group: 'Bath', w: 4.6, d: 2.3, h: 3.2, c1: '#f2f2f0', c2: '#3a3a3c', l1: 'Body', l2: 'Doors' },
 };
 
@@ -307,16 +320,25 @@ const BUILD = {
   kingbed(g, f) { BUILD.bed(g, f); },
   twinbed(g, f) { BUILD.bed(g, f); },
   nightstand(g, f) {
-    const { w, d, h } = f, body = MT.wood(f.c1), knob = MT.metal(f.c2, 0.3);
-    legs4(g, w, d, 0.4, 0.12, 0.05, body);
-    box(g, w, h - 0.4, d, 0, 0.4 + (h - 0.4) / 2, 0, body);
-    drawers(g, w - 0.1, h - 0.5, d, 2, 1, 0.45, f.c1, knob);
+    const { w, d, h, o } = f, body = MT.wood(f.c1);
+    const y0 = caseBase(g, f, body);
+    const ch = h - y0;
+    box(g, w, ch, d, 0, y0 + ch / 2, 0, body);
+    const lay = o.layout || 'drawers2';
+    if (lay === 'open') openShelves(g, w, d, y0, ch, 2, body);
+    else if (lay === 'drawer1') {
+      drawers(g, w - 0.1, ch * 0.4, d, 1, 1, y0 + ch * 0.6 - 0.05, f.c1, f.c2, o.handles);
+      openShelves(g, w, d, y0, ch * 0.6, 1, body);
+    } else drawers(g, w - 0.1, ch - 0.1, d, lay === 'drawers3' ? 3 : 2, 1, y0 + 0.05, f.c1, f.c2, o.handles);
   },
   dresser(g, f) {
-    const { w, d, h } = f, body = MT.wood(f.c1), knob = MT.metal(f.c2, 0.3);
-    legs4(g, w, d, 0.35, 0.15, 0.06, body);
-    box(g, w, h - 0.35, d, 0, 0.35 + (h - 0.35) / 2, 0, body);
-    drawers(g, w - 0.1, h - 0.45, d, 3, 2, 0.4, f.c1, knob);
+    const { w, d, h, o } = f, body = MT.wood(f.c1);
+    const y0 = caseBase(g, f, body);
+    const ch = h - y0;
+    box(g, w, ch, d, 0, y0 + ch / 2, 0, body);
+    const rows = o.rows || Math.max(2, Math.min(5, Math.round(ch / 0.85)));
+    const cols = w > 6.2 ? 3 : w > 3.3 ? 2 : 1;
+    drawers(g, w - 0.1, ch - 0.1, d, rows, cols, y0 + 0.05, f.c1, f.c2, o.handles);
   },
   wardrobe(g, f) {
     const { w, d, h } = f, body = MT.wood(f.c1, 0.55), hand = MT.metal(f.c2, 0.3);
@@ -365,10 +387,11 @@ const BUILD = {
     tvPanel(g, f, f.o.tvSize || 65, y, 0, false);
   },
   bookshelf(g, f) {
-    const { w, d, h } = f, body = MT.wood(f.c1, 0.6);
+    const { w, d, h, o } = f, body = MT.wood(f.c1, 0.6);
     box(g, 0.08, h, d, -w / 2 + 0.04, h / 2, 0, body); box(g, 0.08, h, d, w / 2 - 0.04, h / 2, 0, body);
     box(g, w, h, 0.04, 0, h / 2, -d / 2 + 0.02, body);
-    const n = 5, sp = (h - 0.2) / n;
+    const n = o.shelves || Math.max(1, Math.round((h - 0.2) / 1.25)), sp = (h - 0.2) / n;
+    const fill = o.books === 'empty' ? 0 : o.books === 'some' ? 0.35 : 0.85;
     const palette = [f.c2, shade(f.c2, 0.2), shade(f.c2, -0.15), '#a8473c', '#3d5a80', '#d6b56b', '#5b7f62', '#e8e1d4'];
     let seed = 7; const rr = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     const bookMats = palette.map(c => MT.plain(c, 0.8));
@@ -377,7 +400,7 @@ const BUILD = {
       if (i === n) break;
       let x = -w / 2 + 0.12;
       while (x < w / 2 - 0.4) {
-        if (rr() < 0.15) { x += 0.3; continue; }
+        if (rr() > fill) { x += 0.25 + rr() * 0.4; continue; }
         const bw = 0.08 + rr() * 0.1, bh = sp * (0.55 + rr() * 0.3);
         box(g, bw, bh, d * 0.7, x + bw / 2, 0.14 + i * sp + bh / 2, 0, bookMats[(rr() * palette.length) | 0]);
         x += bw + 0.01;
@@ -496,10 +519,18 @@ const BUILD = {
   },
   chair(g, f) { chairAt(g, 0, 0, 0, f.o.chairStyle, f.c1, f.c2); },
   desk(g, f) {
-    const { w, d, h } = f, top = MT.wood(f.c1, 0.4), leg = MT.metal(f.c2, 0.4);
+    const { w, d, h, o } = f, top = MT.wood(f.c1, 0.4);
+    const leg = o.legs === 'wood' ? MT.wood(f.c2) : o.legs === 'panel' ? MT.wood(f.c1, 0.45) : MT.metal(f.c2, 0.4);
     box(g, w, 0.1, d, 0, h - 0.05, 0, top);
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(g, 0.1, h - 0.1, 0.1, sx * (w / 2 - 0.1), (h - 0.1) / 2, sz * (d / 2 - 0.1), leg);
-    box(g, 1.3, 0.5, d - 0.2, w / 2 - 0.8, h - 0.35, 0, top);
+    if (o.legs === 'panel') for (const sx of [-1, 1]) box(g, 0.1, h - 0.1, d - 0.1, sx * (w / 2 - 0.06), (h - 0.1) / 2, 0, leg);
+    else for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(g, 0.1, h - 0.1, 0.1, sx * (w / 2 - 0.1), (h - 0.1) / 2, sz * (d / 2 - 0.1), leg);
+    if (o.drawers && o.drawers !== 'none') {
+      const sx = o.drawers === 'left' ? -1 : 1, dw = Math.min(1.4, w * 0.3);
+      const x = sx * (w / 2 - dw / 2 - 0.12);
+      box(g, dw, h - 0.6, d - 0.2, x, 0.5 + (h - 0.6) / 2, 0, top);
+      const sub = new THREE.Group(); sub.position.x = x; g.add(sub);
+      drawers(sub, dw - 0.06, h - 0.65, d - 0.2, 3, 1, 0.52, f.c1, '#9a9ca0', 'bar');
+    }
   },
   counter(g, f) {
     const { w, d, h, o } = f, cab = MT.plain(f.c1, 0.45), top = MT.glossy(f.c2, 0.15), kick = MT.plain('#2a2a2c', 0.9);
@@ -591,14 +622,30 @@ const BUILD = {
   },
 };
 
-function drawers(g, w, h, d, rows, cols, y0, bodyHex, knob, gap = 0.06) {
+function drawers(g, w, h, d, rows, cols, y0, bodyHex, hw, style = 'knob', gap = 0.06) {
   const front = MT.wood(shade(bodyHex, -0.04), 0.5);
+  const knob = hw && hw.isMaterial ? hw : MT.metal(hw || '#c9a86a', 0.3);
   const dw = (w - gap * (cols + 1)) / cols, dh = (h - gap * (rows + 1)) / rows;
   for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
     const x = -w / 2 + gap + dw / 2 + i * (dw + gap), y = y0 + gap + dh / 2 + j * (dh + gap);
     box(g, dw, dh, 0.04, x, y, d / 2 + 0.01, front);
-    sph(g, 0.05, x, y, d / 2 + 0.06, knob);
+    if (style === 'bar') box(g, Math.min(0.6, dw * 0.45), 0.04, 0.05, x, y + dh * 0.15, d / 2 + 0.055, knob);
+    else if (style !== 'none') sph(g, 0.05, x, y, d / 2 + 0.06, knob);
   }
+}
+// Legs / plinth under a case piece. Returns the height where the box starts.
+function caseBase(g, f, body) {
+  const { w, d, o } = f, legs = o.legs || 'short';
+  if (legs === 'plinth') { box(g, w - 0.1, 0.25, d - 0.1, 0, 0.125, -0.03, MT.plain(shade(f.c1, -0.25), 0.8)); return 0.25; }
+  const lh = legs === 'tall' ? Math.min(0.75, f.h * 0.3) : 0.3;
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) cyl(g, 0.055, 0.035, lh, sx * (w / 2 - 0.12), lh / 2, sz * (d / 2 - 0.12), body, 12);
+  return lh;
+}
+function openShelves(g, w, d, y0, h, n, body) {
+  const back = MT.wood(shade('#' + body.color.getHexString(), -0.08), 0.6);
+  // carve the look of open cubbies: dark inner back + shelf boards
+  box(g, w - 0.14, h - 0.12, 0.03, 0, y0 + h / 2, d / 2 + 0.005, back);
+  for (let i = 1; i < n; i++) box(g, w - 0.1, 0.05, 0.08, 0, y0 + (h * i) / n, d / 2 + 0.03, body);
 }
 
 function tvPanel(g, f, size, y, z, onStand) {

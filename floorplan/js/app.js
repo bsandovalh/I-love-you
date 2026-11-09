@@ -857,28 +857,40 @@ class App {
     const c = CATALOG[f.kind] || CATALOG.chair;
     const spec = resolve(f);
     const L = (f.kind === 'sofa' || f.kind === 'loveseat') && spec.o.style !== 'standard';
+    const ftIn = v => h('span', { class: 'ftin' }, fmtFt(v));
+    const dim = (label, key, min, max) => {
+      const fld = this.numField(label, spec[key] * 12, v => (f[key] = Math.max(min, v) / 12), { min, max, step: 0.5, unit: 'in' });
+      fld.querySelector('label').append(ftIn(spec[key]));
+      return fld;
+    };
     const dims = [];
-    if (f.kind === 'tv') dims.push(h('p', { class: 'muted' }, `${spec.o.tvSize}" TV · ${fmtFt(spec.w)} wide × ${fmtFt(spec.h)} tall`));
+    if (f.kind === 'tv') dims.push(h('p', { class: 'muted' }, `${spec.o.tvSize}" TV · ${fmtFt(spec.w)} wide × ${fmtFt(spec.h)} tall. Change the size in Options.`));
     else {
-      dims.push(this.numField(c.wLabel || 'Width', spec.w * 12, v => (f.w = Math.max(2, v) / 12), { min: 2, max: 400, step: 1, unit: 'in' }));
-      dims.push(this.numField(L ? 'Chaise / return length' : c.dLabel || 'Depth', spec.d * 12, v => (f.d = Math.max(2, v) / 12), { min: 2, max: 400, step: 1, unit: 'in' }));
-      if (f.kind !== 'rug' && !c.fixedH) dims.push(this.numField('Height', spec.h * 12, v => (f.h = Math.max(1, v) / 12), { min: 1, max: 120, step: 1, unit: 'in' }));
+      dims.push(dim(c.wLabel || 'Width', 'w', 4, 400));
+      dims.push(dim(L ? 'Chaise / return length' : c.dLabel || 'Depth', 'd', 4, 400));
+      if (f.kind !== 'rug' && !c.fixedH) dims.push(dim('Height', 'h', 1, 120));
     }
     const sizes = c.sizes ? h('div', { class: 'field' }, h('label', {}, 'Common sizes'), h('div', { class: 'chips wrap' }, c.sizes.map(([lab, d]) => {
-      const on = Object.entries(d).every(([k, v]) => Math.abs((spec[k] ?? 0) - v) < 0.05);
-      return h('button', { class: 'chip small' + (on ? ' on' : ''), onclick: () => { this.checkpoint(); Object.assign(f, d); this.changed({ commit: true, panel: true }); } }, lab);
+      const { o: po, ...dd } = d;
+      const on = Object.entries(dd).every(([k, v]) => Math.abs((spec[k] ?? 0) - v) < 0.05) && Object.entries(po || {}).every(([k, v]) => spec.o[k] === v);
+      return h('button', { class: 'chip small' + (on ? ' on' : ''), title: `${fmtFt(dd.w)}${dd.d ? ' × ' + fmtFt(dd.d) : ''}${dd.h ? ' × ' + fmtFt(dd.h) + ' tall' : ''}`,
+        onclick: () => { this.checkpoint(); Object.assign(f, dd); if (po) f.o = { ...(f.o || {}), ...po }; this.changed({ commit: true, panel: true }); } }, lab);
     }))) : null;
+    const sizeCard = this.section('Size',
+      sizes, ...dims,
+      h('p', { class: 'muted' }, f.kind === 'tv' ? '' : `${fmtFt(spec.w)} wide × ${fmtFt(spec.d)} deep${f.kind !== 'rug' ? ' × ' + fmtFt(spec.h) + ' tall' : ''}. You can also drag the square handles on the plan (hold Alt on a corner to keep proportions).`),
+      f.kind !== 'tv' ? h('button', { class: 'btn ghost small', onclick: () => { this.checkpoint(); f.w = c.w; f.d = c.d; f.h = c.h; this.changed({ commit: true, panel: true }); } }, 'Reset to default size') : null,
+    );
     const header = this.section(null,
       h('div', { class: 'crumb' }, h('button', { class: 'linkish', onclick: () => this.select(null) }, '← All rooms'), h('span', {}, c.group)),
-      h('h2', {}, c.label, f.kind === 'sofa' || f.kind === 'loveseat' ? h('small', {}, ` · ${fmtFt(spec.w)} long`) : null),
-      sizes, ...dims,
+      h('h2', {}, c.label, h('small', {}, ` · ${fmtFt(spec.w)} × ${fmtFt(spec.d)}`)),
       this.rangeField('Rotation', f.rot || 0, v => (f.rot = v), { min: 0, max: 345, step: 15, fmt: v => `${v}°` }),
       h('div', { class: 'btnrow' },
         h('button', { class: 'btn', onclick: () => { this.checkpoint(); f.rot = ((f.rot || 0) + 90) % 360; this.changed({ commit: true, panel: true }); } }, 'Rotate 90°'),
         h('button', { class: 'btn', onclick: () => this.duplicate() }, 'Duplicate'),
         h('button', { class: 'btn danger', onclick: () => this.deleteSelected() }, 'Delete')),
     );
-    const out = [header];
+    const out = [header, sizeCard];
     if (c.opts && c.opts.length) out.push(this.section(c.lamp ? 'Light' : 'Options', ...this.optionFields(f, c, spec)));
     out.push(this.section('Colors',
       this.colorField(c.l1 || 'Main', spec.c1, v => (f.c1 = v), PAINTS),
