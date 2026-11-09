@@ -29,7 +29,47 @@
     .seg button.on { background: #fff; color: var(--ink); box-shadow: var(--shadow); }
     .seg.small button { padding: 4px 9px; font-size: 12.5px; }
 
-    .app { display: grid; grid-template-columns: 340px 1fr; height: calc(100vh - 56px); height: calc(100dvh - 56px); }
+    .app { display: grid; grid-template-columns: 340px 1fr; height: calc(100vh - 98px); height: calc(100dvh - 98px); }
+    /* design tabs */
+    #tabs { height: 42px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-bottom: 1px solid var(--line); background: var(--chip); }
+    .tablist { display: flex; align-items: flex-end; gap: 4px; flex: 1; overflow-x: auto; height: 100%; padding-top: 6px; scrollbar-width: thin; }
+    .tab { display: flex; align-items: center; background: transparent; border: 1px solid transparent; border-bottom: 0; border-radius: 10px 10px 0 0; height: 100%; max-width: 220px; flex: none; color: var(--muted); }
+    .tab:hover { background: rgba(255,255,255,.5); }
+    .tab.on { background: var(--bg); border-color: var(--line); color: var(--ink); font-weight: 600; margin-bottom: -1px; height: calc(100% + 1px); }
+    .tabname { border: 0; background: none; padding: 0 4px 0 12px; height: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
+    .tabx { border: 0; background: none; width: 24px; height: 24px; border-radius: 6px; margin-right: 4px; color: var(--muted); font-size: 16px; line-height: 1; }
+    .tabx:hover { background: var(--line); color: var(--ink); }
+    .tabadd { border: 0; background: none; width: 30px; height: 30px; border-radius: 8px; font-size: 20px; color: var(--muted); flex: none; align-self: center; }
+    .tabadd:hover { background: rgba(255,255,255,.6); color: var(--ink); }
+    .libbtn { flex: none; padding: 4px 10px; font-size: 13px; }
+    /* design library */
+    #library { position: fixed; inset: 0; background: rgba(30,24,18,.42); display: grid; place-items: center; z-index: 20; padding: 16px; }
+    #library[hidden] { display: none; }
+    .libbox { background: var(--bg); border-radius: 18px; width: min(1100px, 100%); max-height: calc(100dvh - 32px); display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0,0,0,.25); overflow: hidden; }
+    .libhead { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 16px 18px 10px; background: var(--panel); border-bottom: 1px solid var(--line); }
+    .libhead h2 { margin: 0; font-size: 20px; flex: 1; min-width: 160px; }
+    .libhead h2 small { display: block; font-size: 12.5px; font-weight: 400; color: var(--muted); }
+    .libhead input[type=search] { border: 1px solid var(--line); border-radius: 9px; padding: 7px 10px; min-width: 200px; flex: 1; max-width: 300px; background: #fff; }
+    .libhead select { border: 1px solid var(--line); border-radius: 9px; padding: 7px 8px; background: #fff; }
+    .libclose { border: 0; background: var(--chip); width: 34px; height: 34px; border-radius: 10px; font-size: 20px; }
+    .libnew { display: flex; gap: 6px; flex-wrap: wrap; padding: 10px 18px; background: var(--panel); border-bottom: 1px solid var(--line); }
+    #libBulk { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px 18px; min-height: 48px; }
+    #libBulk .toggle { margin: 0 8px 0 0; font-weight: 600; }
+    #libGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; padding: 4px 18px 18px; overflow-y: auto; }
+    .dcard { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; box-shadow: var(--shadow); }
+    .dcard.sel { border-color: var(--accent); box-shadow: 0 0 0 2px #fbe0d1; }
+    .dcard.cur .thumb { outline: 2px solid var(--ink); outline-offset: -2px; }
+    .dcard .pick { position: absolute; top: 8px; left: 8px; background: rgba(255,255,255,.92); border-radius: 7px; padding: 4px; display: flex; z-index: 1; }
+    .dcard .pick input { width: 17px; height: 17px; accent-color: var(--accent); margin: 0; }
+    .dcard .thumb { border: 0; padding: 0; background: #f3efe8; aspect-ratio: 32 / 21; display: grid; place-items: center; }
+    .dcard .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .dinfo { padding: 10px 12px 4px; display: flex; flex-direction: column; gap: 2px; }
+    .dname { display: flex; align-items: center; gap: 6px; }
+    .dname b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .dinfo small { color: var(--muted); font-size: 12px; }
+    .badge { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; background: var(--chip); color: var(--muted); padding: 2px 6px; border-radius: 6px; flex: none; }
+    .badge.cur { background: var(--ink); color: #fff; }
+    .dact { display: flex; gap: 4px; flex-wrap: wrap; padding: 8px 12px 12px; }
     #panel { overflow-y: auto; border-right: 1px solid var(--line); background: var(--bg); padding: 12px; }
     #stage { display: grid; grid-template-columns: 1fr 1fr; min-width: 0; min-height: 0; }
     #stage[data-layout="plan"] { grid-template-columns: 1fr; }
@@ -132,6 +172,8 @@
       .brand span { display: none; }
       #layoutSeg { order: 1; flex: none; } .actions { order: 2; } .brand { order: 0; margin-right: 0; }
       .app { grid-template-columns: 1fr; grid-template-rows: 62vh auto; height: auto; }
+      .libbtn { font-size: 12px; } .libhead input[type=search] { max-width: none; min-width: 0; }
+      #libGrid { grid-template-columns: 1fr 1fr; gap: 8px; padding: 4px 10px 12px; } .dact .btn { padding: 3px 6px; }
       #stage { grid-template-columns: 1fr !important; height: 62vh; }
       #stage[data-layout="split"] #viewPane { display: none; }
       #planPane { border-right: 0; }
@@ -162,12 +204,13 @@
       <button class="hbtn" id="btnShot" title="Download the current 3D view as an image">Save picture</button>
       <button class="hbtn" id="btnExport" title="Download your whole design as a file">Export</button>
       <button class="hbtn" id="btnOpen" title="Open a design file you exported">Open</button>
-      <button class="hbtn" id="btnSample">Sample</button>
+      <button class="hbtn" id="btnSample" title="Open the sample apartment in a new tab">Sample</button>
     </div>
     <div class="seg" id="layoutSeg">
       <button data-l="plan">Plan</button><button data-l="split">Both</button><button data-l="3d">3D</button>
     </div>
   </header>
+  <nav id="tabs" aria-label="Open designs"></nav>
   <div class="app">
     <aside id="panel"></aside>
     <main id="stage" data-layout="split">
@@ -182,6 +225,31 @@
         <div class="viewhelp" id="viewhelp"></div>
       </section>
     </main>
+  </div>
+  <div id="library" hidden>
+    <div class="libbox" role="dialog" aria-modal="true" aria-labelledby="libTitle">
+      <div class="libhead">
+        <h2 id="libTitle">My designs <small id="libCount"></small></h2>
+        <input type="search" id="libSearch" placeholder="Search designs">
+        <select id="libSort" aria-label="Sort designs">
+          <option value="updated">Last edited</option>
+          <option value="created">Newest first</option>
+          <option value="oldest">Oldest first</option>
+          <option value="name">Name A to Z</option>
+          <option value="size">Largest (sq ft)</option>
+          <option value="rooms">Most rooms</option>
+        </select>
+        <button class="libclose" id="libClose" title="Close (Esc)">×</button>
+      </div>
+      <div class="libnew">
+        <button class="btn primary" id="libNewImage">New from screenshot</button>
+        <button class="btn" id="libNewBlank">New blank design</button>
+        <button class="btn" id="libSample">Sample apartment</button>
+        <button class="btn" id="libOpenFile">Open exported file</button>
+      </div>
+      <div id="libBulk"></div>
+      <div id="libGrid"></div>
+    </div>
   </div>
   <div id="toast"></div>
   <input type="file" id="fileImg" accept="image/*" hidden>

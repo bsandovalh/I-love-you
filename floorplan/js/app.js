@@ -3,7 +3,8 @@ import { PlanEditor } from './editor2d.js';
 import { newState, sampleState, newRoom, FLOOR_TYPES, PAINTS, TRIMS, uid, defaultSettings } from './state.js';
 import { CATALOG, furnitureDefaults } from './furniture.js';
 import { autoTrace } from './autotrace.js';
-import { fmtFt, parseLength, centroid, edgeInfo, area, matchOpening } from './geom.js';
+import { fmtFt, parseLength, centroid, edgeInfo, area, matchOpening, bbox } from './geom.js';
+import { store } from './store.js';
 
 const KEY = 'floorplan-studio-v1';
 const $ = s => document.querySelector(s);
@@ -44,14 +45,65 @@ const HINTS = {
   opening: 'Click on a wall to add a doorless opening (archway or pass through).',
 };
 
-function loadSaved() {
-  try { const s = localStorage.getItem(KEY); if (s) { const st = JSON.parse(s); st.settings = { ...defaultSettings(), ...st.settings }; return st; } } catch (e) { /* ignore */ }
+function legacySaved() {
+  try { const s = localStorage.getItem(KEY); if (s) return JSON.parse(s); } catch (e) { /* ignore */ }
   return null;
+}
+function normalize(st) {
+  st.settings = { ...defaultSettings(), ...(st.settings || {}) };
+  st.rooms = st.rooms || []; st.openings = st.openings || []; st.furniture = st.furniture || [];
+  delete st.designName;
+  return st;
+}
+function readTabs() { try { return JSON.parse(localStorage.getItem(KEY + ':tabs')); } catch (e) { return null; } }
+function newMeta(name) { const t = Date.now(); return { id: uid(), name, created: t, updated: t, thumb: null, rooms: 0, sqft: 0, items: 0 }; }
+function statsOf(st) {
+  const sqft = st.rooms.reduce((a, r) => a + (r.pts.length > 2 ? area(r.pts) : 0), 0) / (st.scale * st.scale);
+  return { rooms: st.rooms.length, sqft: Math.round(sqft), items: st.furniture.length };
+}
+function ago(t) {
+  const s = (Date.now() - t) / 1000;
+  if (s < 50) return 'just now';
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} hr ago`;
+  if (s < 86400 * 7) return `${Math.round(s / 86400)} days ago`;
+  return new Date(t).toLocaleDateString();
+}
+// Small preview image of a design's plan for the library.
+function makeThumb(st, img) {
+  const W = 320, H = 210, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  g.fillStyle = '#f3efe8'; g.fillRect(0, 0, W, H);
+  const pts = st.rooms.flatMap(r => r.pts);
+  let b = pts.length ? bbox(pts) : { x0: 0, y0: 0, x1: st.imgW, y1: st.imgH };
+  const pad = Math.max(b.x1 - b.x0, b.y1 - b.y0) * 0.08;
+  b = { x0: b.x0 - pad, y0: b.y0 - pad, x1: b.x1 + pad, y1: b.y1 + pad };
+  const k = Math.min(W / (b.x1 - b.x0), H / (b.y1 - b.y0));
+  g.setTransform(k, 0, 0, k, (W - (b.x1 - b.x0) * k) / 2 - b.x0 * k, (H - (b.y1 - b.y0) * k) / 2 - b.y0 * k);
+  if (img && st.image) { g.globalAlpha = st.rooms.length ? 0.35 : 1; try { g.drawImage(img, 0, 0, st.imgW, st.imgH); } catch (e) { /* ignore */ } g.globalAlpha = 1; }
+  for (const r of st.rooms) {
+    if (r.pts.length < 3) continue;
+    g.beginPath(); r.pts.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath();
+    g.fillStyle = r.floor.c1; g.fill();
+    g.strokeStyle = r.wall; g.lineWidth = 6 / k; g.stroke();
+    g.strokeStyle = '#2f2b28'; g.lineWidth = 1.6 / k; g.stroke();
+  }
+  for (const f of st.furniture) {
+    const c2 = CATALOG[f.kind]; if (!c2) continue;
+    g.save(); g.translate(f.x, f.y); g.rotate(((f.rot || 0) * Math.PI) / 180);
+    const w = (f.w ?? c2.w) * st.scale, d = (f.d ?? c2.d) * st.scale;
+    g.fillStyle = f.c1 ?? c2.c1; g.globalAlpha = f.kind === 'rug' ? 0.6 : 0.95; g.fillRect(-w / 2, -d / 2, w, d);
+    g.restore();
+  }
+  return c.toDataURL('image/jpeg', 0.8);
 }
 
 class App {
-  constructor() {
-    this.state = loadSaved() || sampleState();
+  constructor(state, meta, metas, tabs) {
+    this.state = state; this.meta = meta;
+    this.metas = new Map(metas.map(m => [m.id, m]));
+    this.tabs = tabs; this.histMap = new Map();
+    this.lib = { q: '', sort: 'updated', selected: new Set() };
     this.sel = null; this.hist = []; this.fut = [];
     this.hoverEdge = null;
     this.wand = { threshold: 150, gapFt: 1.6, ignoreThin: true };
@@ -69,6 +121,9 @@ class App {
     this.setMode('select');
     this.renderPanel();
     this.bindGlobal();
+    this.bindLibrary();
+    this.renderTabs();
+    this.persistTabs();
   }
 
   // ---------- state & history
@@ -98,13 +153,201 @@ class App {
 
   save() {
     clearTimeout(this._saveT);
-    this._saveT = setTimeout(() => {
-      try { localStorage.setItem(KEY, JSON.stringify(this.state)); }
-      catch (e) {
-        try { const { image, ...rest } = this.state; void image; localStorage.setItem(KEY, JSON.stringify(rest)); } catch (e2) { /* ignore */ }
-        if (!this._warned) { this._warned = true; this.toast('Autosave is full, so the screenshot is not saved in the browser. Use Export to keep a full copy.'); }
-      }
-    }, 400);
+    this._saveT = setTimeout(() => this.flush(), 500);
+  }
+  async flush() {
+    clearTimeout(this._saveT); this._saveT = null;
+    const m = this.meta, st = this.state;
+    m.updated = Date.now();
+    Object.assign(m, statsOf(st));
+    m.thumb = makeThumb(st, this.editor.img);
+    this.metas.set(m.id, m);
+    try { await store.save(m, st); }
+    catch (e) { if (!this._warned) { this._warned = true; this.toast('This browser would not save the design. Use Export to keep a copy.'); } }
+    this.renderTabs();
+    if (!$('#library').hidden) this.renderLibrary();
+  }
+
+  // ---------- designs (saved layouts) and tabs
+  persistTabs() { try { localStorage.setItem(KEY + ':tabs', JSON.stringify({ open: this.tabs, active: this.meta.id })); } catch (e) { /* ignore */ } }
+
+  mountDesign(st, meta) {
+    this.histMap.set(this.meta.id, { hist: this.hist, fut: this.fut });
+    this.state = normalize(st); this.meta = meta;
+    const hs = this.histMap.get(meta.id) || { hist: [], fut: [] };
+    this.hist = hs.hist; this.fut = hs.fut;
+    if (!this.tabs.includes(meta.id)) this.tabs.push(meta.id);
+    this.sel = null;
+    this.editor.setImage(this.state.image || null);
+    this.editor.fit();
+    this.scene.currentView = null; this.activeRoomView = null;
+    this.setMode('select');
+    this.persistTabs(); this.renderTabs();
+    this.changed({ panel: true });
+    if (!$('#library').hidden) this.renderLibrary();
+  }
+
+  async switchTo(id) {
+    if (id === this.meta.id) return;
+    if (this._saveT) await this.flush();
+    const st = await store.load(id);
+    if (!st) { this.toast('That design could not be found.'); this.tabs = this.tabs.filter(t => t !== id); this.renderTabs(); return; }
+    this.mountDesign(st, this.metas.get(id));
+  }
+
+  async createDesign(st, name, { open = true } = {}) {
+    if (this._saveT) await this.flush();
+    st = normalize(st);
+    const m = newMeta(this.uniqueName(name));
+    Object.assign(m, statsOf(st));
+    m.thumb = makeThumb(st);
+    this.metas.set(m.id, m);
+    await store.save(m, st);
+    if (open) this.mountDesign(st, m);
+    else if (!$('#library').hidden) this.renderLibrary();
+    return m;
+  }
+
+  uniqueName(name) {
+    const names = new Set([...this.metas.values()].map(m => m.name));
+    if (!names.has(name)) return name;
+    let i = 2; while (names.has(`${name} ${i}`)) i++;
+    return `${name} ${i}`;
+  }
+
+  async designState(id) {
+    if (id === this.meta.id) { if (this._saveT) await this.flush(); return JSON.parse(JSON.stringify(this.state)); }
+    return store.load(id);
+  }
+
+  async duplicateDesign(id, { open = true } = {}) {
+    const st = await this.designState(id);
+    if (!st) return;
+    const base = (this.metas.get(id)?.name || 'Design').replace(/ \(copy( \d+)?\)$/, '');
+    const m = await this.createDesign(st, `${base} (copy)`, { open });
+    if (open) this.toast(`Made a copy called "${m.name}". Try a different look here; the original is untouched.`);
+    return m;
+  }
+
+  async renameDesign(id, name) {
+    const m = this.metas.get(id); if (!m || !name.trim()) return;
+    m.name = name.trim();
+    await store.saveMeta(m);
+    this.renderTabs();
+    if (!$('#library').hidden) this.renderLibrary();
+  }
+
+  async deleteDesigns(ids) {
+    const names = ids.map(id => this.metas.get(id)?.name).filter(Boolean);
+    if (!names.length) return;
+    const msg = names.length === 1 ? `Delete "${names[0]}"? This cannot be undone.` : `Delete these ${names.length} designs? This cannot be undone.\n\n${names.join('\n')}`;
+    if (!confirm(msg)) return;
+    const wasActive = ids.includes(this.meta.id);
+    if (wasActive) { clearTimeout(this._saveT); this._saveT = null; }
+    for (const id of ids) { await store.remove(id); this.metas.delete(id); this.histMap.delete(id); this.lib.selected.delete(id); }
+    this.tabs = this.tabs.filter(t => !ids.includes(t));
+    if (wasActive) {
+      const next = this.tabs[0] || [...this.metas.values()].sort((a, b) => b.updated - a.updated)[0]?.id;
+      if (next) { const st = await store.load(next); this.mountDesign(st || sampleState(), this.metas.get(next)); }
+      else { const s = newState(); s.calibrated = true; await this.createDesign(s, 'Untitled design'); }
+    }
+    this.persistTabs(); this.renderTabs();
+    if (!$('#library').hidden) this.renderLibrary();
+    this.toast(names.length === 1 ? 'Design deleted.' : `${names.length} designs deleted.`);
+  }
+
+  async openMany(ids) {
+    for (const id of ids) if (!this.tabs.includes(id)) this.tabs.push(id);
+    this.persistTabs(); this.renderTabs();
+    if (ids.length) await this.switchTo(ids[0]);
+    this.closeLibrary();
+  }
+
+  closeTab(id) {
+    if (this.tabs.length === 1) { this.openLibrary(); this.toast('This is your only open design. Open another one here first.'); return; }
+    const i = this.tabs.indexOf(id);
+    this.tabs = this.tabs.filter(t => t !== id);
+    this.persistTabs(); this.renderTabs();
+    if (id === this.meta.id) this.switchTo(this.tabs[Math.max(0, i - 1)]);
+  }
+
+  renderTabs() {
+    const bar = $('#tabs'); if (!bar) return;
+    bar.innerHTML = '';
+    const list = h('div', { class: 'tablist' });
+    for (const id of this.tabs) {
+      const m = this.metas.get(id); if (!m) continue;
+      const on = id === this.meta.id;
+      const tab = h('div', { class: 'tab' + (on ? ' on' : ''), title: on ? 'Double click to rename' : m.name },
+        h('button', { class: 'tabname', onclick: () => this.switchTo(id), ondblclick: () => { const n = prompt('Rename design', m.name); if (n) this.renameDesign(id, n); } }, m.name),
+        h('button', { class: 'tabx', title: 'Close tab (the design stays saved)', onclick: e => { e.stopPropagation(); this.closeTab(id); } }, '×'));
+      list.append(tab);
+    }
+    list.append(h('button', { class: 'tabadd', title: 'Open or start another design', onclick: () => this.openLibrary() }, '+'));
+    bar.append(list, h('button', { class: 'hbtn libbtn', onclick: () => this.openLibrary() }, `My designs (${this.metas.size})`));
+    requestAnimationFrame(() => { const on = bar.querySelector('.tab.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
+  }
+
+  openLibrary() { this.lib.selected.clear(); $('#library').hidden = false; this.renderLibrary(); setTimeout(() => $('#libSearch').focus(), 30); }
+  closeLibrary() { $('#library').hidden = true; }
+
+  bindLibrary() {
+    $('#libClose').onclick = () => this.closeLibrary();
+    $('#library').addEventListener('click', e => { if (e.target.id === 'library') this.closeLibrary(); });
+    $('#libSearch').addEventListener('input', e => { this.lib.q = e.target.value; this.renderLibrary(); });
+    $('#libSort').addEventListener('change', e => { this.lib.sort = e.target.value; this.renderLibrary(); });
+    $('#libNewBlank').onclick = () => { this.closeLibrary(); this.newBlank(); };
+    $('#libNewImage').onclick = () => { this.closeLibrary(); this._forceNew = true; $('#fileImg').click(); };
+    $('#libSample').onclick = () => { this.closeLibrary(); this.loadSample(); };
+    $('#libOpenFile').onclick = () => { this.closeLibrary(); $('#fileJson').click(); };
+  }
+
+  renderLibrary() {
+    const L = this.lib;
+    let list = [...this.metas.values()];
+    const q = L.q.trim().toLowerCase();
+    if (q) list = list.filter(m => m.name.toLowerCase().includes(q));
+    const sorters = {
+      updated: (a, b) => b.updated - a.updated, created: (a, b) => b.created - a.created,
+      oldest: (a, b) => a.created - b.created, name: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }),
+      size: (a, b) => (b.sqft || 0) - (a.sqft || 0), rooms: (a, b) => (b.rooms || 0) - (a.rooms || 0),
+    };
+    list.sort(sorters[L.sort] || sorters.updated);
+    for (const id of [...L.selected]) if (!this.metas.has(id)) L.selected.delete(id);
+    $('#libCount').textContent = q ? `${list.length} of ${this.metas.size} designs` : `${this.metas.size} design${this.metas.size === 1 ? '' : 's'}`;
+
+    const bulk = $('#libBulk'); bulk.innerHTML = '';
+    const ids = [...L.selected];
+    const allOn = list.length > 0 && list.every(m => L.selected.has(m.id));
+    const all = h('input', { type: 'checkbox', checked: allOn, onchange: () => { list.forEach(m => (allOn ? L.selected.delete(m.id) : L.selected.add(m.id))); this.renderLibrary(); } });
+    bulk.append(h('label', { class: 'toggle' }, all, h('span', {}, ids.length ? `${ids.length} selected` : 'Select all')));
+    if (ids.length) {
+      bulk.append(
+        h('button', { class: 'btn primary', onclick: () => this.openMany(ids) }, ids.length > 1 ? `Open ${ids.length} in tabs` : 'Open'),
+        h('button', { class: 'btn', onclick: async () => { for (const id of ids) await this.duplicateDesign(id, { open: false }); L.selected.clear(); this.renderLibrary(); this.toast(`Copied ${ids.length} design${ids.length > 1 ? 's' : ''}.`); } }, 'Duplicate'),
+        h('button', { class: 'btn', onclick: async () => { for (const id of ids) await this.exportJSON(id); } }, 'Export'),
+        h('button', { class: 'btn danger', onclick: () => this.deleteDesigns(ids) }, 'Delete'),
+        h('button', { class: 'btn ghost', onclick: () => { L.selected.clear(); this.renderLibrary(); } }, 'Clear'));
+    }
+
+    const grid = $('#libGrid'); grid.innerHTML = '';
+    if (!list.length) grid.append(h('p', { class: 'muted' }, q ? 'No designs match that search.' : 'No designs yet.'));
+    for (const m of list) {
+      const cur = m.id === this.meta.id, open = this.tabs.includes(m.id), sel = L.selected.has(m.id);
+      const cb = h('input', { type: 'checkbox', checked: sel, title: 'Select', onchange: () => { sel ? L.selected.delete(m.id) : L.selected.add(m.id); this.renderLibrary(); } });
+      grid.append(h('div', { class: 'dcard' + (sel ? ' sel' : '') + (cur ? ' cur' : '') },
+        h('label', { class: 'pick' }, cb),
+        h('button', { class: 'thumb', title: 'Open', onclick: () => this.openMany([m.id]) }, m.thumb ? h('img', { src: m.thumb, alt: '' }) : h('span', { class: 'muted' }, 'No preview')),
+        h('div', { class: 'dinfo' },
+          h('div', { class: 'dname' }, h('b', {}, m.name), cur ? h('span', { class: 'badge cur' }, 'Editing') : open ? h('span', { class: 'badge' }, 'Open') : null),
+          h('small', {}, `${m.rooms || 0} rooms · ${m.sqft || 0} sq ft · ${m.items || 0} items`),
+          h('small', {}, `Edited ${ago(m.updated)} · Created ${new Date(m.created).toLocaleDateString()}`)),
+        h('div', { class: 'dact' },
+          h('button', { class: 'btn tiny primary', onclick: () => this.openMany([m.id]) }, 'Open'),
+          h('button', { class: 'btn tiny', onclick: () => this.duplicateDesign(m.id, { open: false }).then(() => this.toast('Copy saved to My designs.')) }, 'Duplicate'),
+          h('button', { class: 'btn tiny', onclick: () => { const n = prompt('Rename design', m.name); if (n) this.renameDesign(m.id, n); } }, 'Rename'),
+          h('button', { class: 'btn tiny danger', onclick: () => this.deleteDesigns([m.id]) }, 'Delete'))));
+    }
   }
 
   select(sel) {
@@ -192,58 +435,51 @@ class App {
     const cv = h('canvas'); cv.width = w; cv.height = hh;
     const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, hh); g.drawImage(img, 0, 0, w, hh);
     const data = cv.toDataURL('image/jpeg', 0.9);
-    let fresh = true;
-    if (this.state.rooms.length) fresh = confirm('Start a new plan from this screenshot?\n\nOK = new plan (clears current rooms)\nCancel = keep rooms and just swap the background image');
-    if (fresh) {
-      const s = newState();
-      s.settings = this.state.settings;
-      s.image = data; s.imgW = w; s.imgH = hh; s.scale = w / 50; s.calibrated = false;
-      this.state = s; this.hist = []; this.fut = [];
-      this.sel = null;
+    const s = newState();
+    s.settings = { ...this.state.settings };
+    s.image = data; s.imgW = w; s.imgH = hh; s.scale = w / 50; s.calibrated = false;
+    let name = (file.name || '').replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim();
+    if (!name || /^image$/i.test(name)) name = 'New floor plan';
+    const empty = !this.state.rooms.length && !this.state.image && !this.state.furniture.length;
+    if (empty && !this._forceNew) {
+      this.state = s; this.hist = []; this.fut = []; this.sel = null;
+      if (/^Untitled design/.test(this.meta.name)) this.meta.name = this.uniqueName(name);
+      this.editor.setImage(data); this.editor.fit();
+      this.scene.currentView = null; this.activeRoomView = null;
+      this.changed({ commit: true, panel: true });
     } else {
-      this.checkpoint();
-      this.state.image = data; this.state.imgW = w; this.state.imgH = hh;
+      await this.createDesign(s, name);
     }
-    this.editor.setImage(data);
-    this.editor.fit();
-    this.scene.currentView = null;
-    this.activeRoomView = null;
-    this.changed({ commit: true, panel: true });
-    if (fresh) { this.setMode('calibrate'); this.toast('Step 2: drag along a wall you know the length of to set the scale.'); }
+    this._forceNew = false;
+    this.setMode('calibrate');
+    this.toast(`"${this.meta.name}" created. Step 2: drag along a wall you know the length of to set the scale.`);
   }
 
-  loadSample() {
-    if (this.state.rooms.length && !confirm('Load the sample apartment? Your current plan will be replaced (Export it first if you want to keep it).')) return;
-    this.state = sampleState(); this.hist = []; this.fut = []; this.sel = null;
-    this.editor.setImage(null); this.editor.fit();
-    this.scene.currentView = null; this.activeRoomView = null;
-    this.changed({ commit: true, panel: true });
+  async loadSample() {
+    await this.createDesign(sampleState(), 'Sample apartment');
+    this.toast('Sample apartment opened in a new tab.');
   }
-  newBlank() {
-    if (this.state.rooms.length && !confirm('Start a blank plan? Your current plan will be replaced (Export it first if you want to keep it).')) return;
-    const s = newState(); s.settings = this.state.settings; s.calibrated = true;
-    this.state = s; this.hist = []; this.fut = []; this.sel = null;
-    this.editor.setImage(null); this.editor.fit();
-    this.scene.currentView = null; this.activeRoomView = null;
-    this.changed({ commit: true, panel: true });
+  async newBlank() {
+    const s = newState(); s.settings = { ...this.state.settings }; s.calibrated = true;
+    await this.createDesign(s, 'Untitled design');
     this.setMode('rect');
   }
 
-  exportJSON() {
-    const blob = new Blob([JSON.stringify(this.state)], { type: 'application/json' });
-    download(URL.createObjectURL(blob), 'my-apartment.floorplan.json');
+  async exportJSON(id = this.meta.id) {
+    const st = await this.designState(id);
+    if (!st) return;
+    const name = this.metas.get(id)?.name || 'design';
+    const blob = new Blob([JSON.stringify({ ...st, designName: name })], { type: 'application/json' });
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'design';
+    download(URL.createObjectURL(blob), `${slug}.floorplan.json`);
   }
   async importJSON(file) {
-    try {
-      const st = JSON.parse(await file.text());
-      if (!st.rooms) throw new Error('bad');
-      st.settings = { ...defaultSettings(), ...st.settings };
-      this.state = st; this.hist = []; this.fut = []; this.sel = null;
-      this.editor.setImage(st.image || null); this.editor.fit();
-      this.scene.currentView = null; this.activeRoomView = null;
-      this.changed({ commit: true, panel: true });
-      this.toast('Plan loaded.');
-    } catch (e) { this.toast('That file does not look like a floor plan export.'); }
+    let st;
+    try { st = JSON.parse(await file.text()); if (!st.rooms) throw new Error('bad'); }
+    catch (e) { this.toast('That file does not look like a floor plan export.'); return; }
+    const name = st.designName || file.name.replace(/\.floorplan\.json$|\.json$/i, '') || 'Imported design';
+    await this.createDesign(st, name);
+    this.toast(`Opened "${this.meta.name}" and saved it to My designs.`);
   }
   snapshotImage() {
     if (this.layout === 'plan') { this.toast('Switch to the 3D view first.'); return; }
@@ -396,6 +632,13 @@ class App {
     const st = this.state, set = st.settings;
     const step = (n, done, title, desc, btn) => h('li', { class: done ? 'done' : '' }, h('div', { class: 'num' }, done ? '✓' : n), h('div', {}, h('b', {}, title), h('p', {}, desc), btn || null));
     const out = [];
+    const nm = h('input', { type: 'text', value: this.meta.name, class: 'title-input', 'aria-label': 'Design name' });
+    nm.addEventListener('change', () => this.renameDesign(this.meta.id, nm.value || this.meta.name));
+    out.push(this.section('This design', nm,
+      h('p', { class: 'muted' }, `Saved automatically · created ${new Date(this.meta.created).toLocaleDateString()}${store.persistent ? '' : ' · this browser is not keeping saves, use Export'}`),
+      h('div', { class: 'btnrow' },
+        h('button', { class: 'btn', onclick: () => this.duplicateDesign(this.meta.id) }, 'Save a copy to try another look'),
+        h('button', { class: 'btn', onclick: () => this.openLibrary() }, 'My designs'))));
     out.push(this.section('Bring your floor plan to life',
       h('ol', { class: 'steps' },
         step(1, !!st.image, 'Import your floor plan', 'A screenshot or photo works. You can also paste it (Ctrl/Cmd + V) or drop it on the plan.',
@@ -408,7 +651,7 @@ class App {
           h('div', { class: 'btnrow' }, h('button', { class: 'btn', onclick: () => this.setMode('door') }, 'Door'), h('button', { class: 'btn', onclick: () => this.setMode('window') }, 'Window'))),
         step(5, false, 'Style everything', 'Click any room, door, window or furniture to change floors, paint, trim and more. Pick a room above the 3D view to stand in its doorway.'),
       ),
-      h('div', { class: 'btnrow' }, h('button', { class: 'btn ghost', onclick: () => this.loadSample() }, 'Load sample apartment'), h('button', { class: 'btn ghost', onclick: () => this.newBlank() }, 'Blank plan')),
+      h('div', { class: 'btnrow' }, h('button', { class: 'btn ghost', onclick: () => this.loadSample() }, 'Open sample apartment'), h('button', { class: 'btn ghost', onclick: () => this.newBlank() }, 'New blank design')),
     ));
 
     if (st.rooms.length) {
@@ -599,6 +842,7 @@ class App {
     });
 
     window.addEventListener('keydown', e => {
+      if (!$('#library').hidden) { if (e.key === 'Escape') this.closeLibrary(); return; }
       const tag = (e.target.tagName || '').toLowerCase();
       const typing = ['input', 'textarea', 'select'].includes(tag) && e.target.type !== 'range' && e.target.type !== 'checkbox';
       const mod = e.ctrlKey || e.metaKey;
@@ -624,6 +868,9 @@ class App {
       if (!mod && shortcuts[e.key.toLowerCase()]) this.setMode(shortcuts[e.key.toLowerCase()]);
     });
     window.addEventListener('keyup', e => { if (e.key === ' ') this.editor.space = false; });
+    const flushNow = () => { if (this._saveT) this.flush(); };
+    window.addEventListener('pagehide', flushNow);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) flushNow(); });
   }
 }
 
@@ -637,4 +884,23 @@ function svg(d) {
 }
 function download(url, name) { const a = h('a', { href: url, download: name }); document.body.append(a); a.click(); a.remove(); }
 
-window.app = new App();
+async function boot() {
+  let metas = [];
+  try { metas = await store.list(); } catch (e) { metas = []; }
+  if (!metas.length) {
+    const legacy = legacySaved();
+    const st = normalize(legacy || sampleState());
+    const m = newMeta(legacy ? 'My apartment' : 'Sample apartment');
+    Object.assign(m, statsOf(st)); m.thumb = makeThumb(st);
+    try { await store.save(m, st); } catch (e) { /* ignore */ }
+    metas = [m];
+  }
+  const saved = readTabs() || {};
+  let tabs = (saved.open || []).filter(id => metas.some(m => m.id === id));
+  if (!tabs.length) tabs = [metas.slice().sort((a, b) => b.updated - a.updated)[0].id];
+  let active = tabs.includes(saved.active) ? saved.active : tabs[0];
+  let st = await store.load(active).catch(() => null);
+  if (!st) { st = sampleState(); }
+  window.app = new App(normalize(st), metas.find(m => m.id === active), metas, tabs);
+}
+boot();

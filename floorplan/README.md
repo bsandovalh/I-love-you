@@ -19,7 +19,15 @@ will not work because browsers block ES modules on `file://`.
 6. **See it**: pick a room above the 3D view to stand in its doorway, in a corner,
    or look from above. Drag to look around. "Save picture" downloads the view.
 
-Your work autosaves in the browser. Use **Export** / **Open** to keep a file copy.
+### Multiple designs
+
+Every layout is its own saved design and autosaves as you work (stored in your
+browser with IndexedDB). Open several at once as tabs across the top, and use
+**My designs** to search, sort (last edited, newest, oldest, name, size, rooms),
+open several in tabs, duplicate, rename, export or delete, one at a time or in
+bulk. **Save a copy** makes a variation (for example a bold paint scheme) without
+touching the original. Use **Export** / **Open** to keep file backups or move
+designs to another device.
 
 ## Shortcuts
 
