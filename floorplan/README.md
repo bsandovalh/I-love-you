@@ -70,6 +70,6 @@ plan screenshot is left out).
 ## Shortcuts
 
 V select, S set scale, A auto-trace, P draw room, B rectangle, D door, W window,
-O opening, M measure, F full screen 3D, \\ hide panel, Esc cancel, Enter finish room, Delete remove, R rotate furniture 90°,
+O opening, M measure, F full screen 3D, `\` hides the side panel, Esc cancel, Enter finish room, Delete remove, R rotate furniture 90°,
 arrows nudge, Ctrl/Cmd + C / X / V copy, cut and paste, Ctrl/Cmd + D duplicate, Alt + drag places without snapping, Ctrl/Cmd + Z undo, Shift + Ctrl/Cmd + Z redo,
 ? help.
