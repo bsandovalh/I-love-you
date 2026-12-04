@@ -3,9 +3,17 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>Floor Plan Studio</title>
-  <meta name="description" content="Import a floor plan screenshot, trace the rooms and design every finish in 3D.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 11l9-7 9 7v9H3z' fill='%23d9662b'/%3E%3C/svg%3E">
+  <title>Floor Plan Studio: design your new home in 3D</title>
+  <meta name="description" content="Free home design tool. Turn a floor plan screenshot into a 3D home, try paint, floors, lighting and furniture in true sizes, and get a shopping list. No account; your designs stay on your device.">
+  <meta name="theme-color" content="#d9662b">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Floor Plan Studio: design your new home in 3D">
+  <meta property="og:description" content="Turn a floor plan screenshot into a 3D home. Try paint, floors, lighting and furniture before you move in.">
+  <meta property="og:image" content="assets/og-image.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/icon-192.png">
   <style>
     :root {
       --bg: #f6f3ee; --panel: #fffdfa; --ink: #2b2622; --muted: #7a7068; --line: #e6dfd5;
@@ -176,6 +184,85 @@
     #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px); background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 13.5px; opacity: 0; pointer-events: none; transition: .25s; max-width: min(520px, calc(100vw - 32px)); text-align: center; z-index: 10; box-shadow: 0 8px 30px rgba(0,0,0,.2); }
     #toast.show { opacity: 1; transform: translateX(-50%); }
 
+    button.brand { border: 0; background: none; padding: 4px 6px; border-radius: 10px; cursor: pointer; }
+    button.brand:hover { background: var(--chip); }
+    .hbtn.icon { padding: 6px 8px; display: inline-grid; place-items: center; min-width: 34px; }
+    .hsep { width: 1px; background: var(--line); margin: 6px 4px; flex: none; }
+    .actions { position: relative; align-items: center; }
+    .menu { position: fixed; top: 52px; z-index: 30; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 40px rgba(40,30,20,.18); padding: 6px; min-width: 260px; display: flex; flex-direction: column; }
+    .menu[hidden] { display: none; }
+    .mitem { border: 0; background: none; text-align: left; padding: 8px 10px; border-radius: 8px; display: flex; flex-direction: column; font-weight: 500; }
+    .mitem small { color: var(--muted); font-weight: 400; font-size: 12px; }
+    .mitem:hover { background: var(--chip); }
+    .msep { height: 1px; background: var(--line); margin: 4px 6px; }
+    .mrow { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; font-weight: 500; }
+    /* modal */
+    #modal, #welcome { position: fixed; inset: 0; background: rgba(30,24,18,.45); display: grid; place-items: center; z-index: 25; padding: 16px; }
+    #modal[hidden], #welcome[hidden] { display: none; }
+    .mbox { background: var(--bg); border-radius: 18px; width: min(560px, 100%); max-height: calc(100dvh - 32px); display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0,0,0,.25); overflow: hidden; }
+    .mbox.wide { width: min(980px, 100%); }
+    .mhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 18px; background: var(--panel); border-bottom: 1px solid var(--line); }
+    .mhead h2 { margin: 0; font-size: 19px; }
+    .mbody { padding: 16px 18px; overflow-y: auto; }
+    .mfoot { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; padding: 12px 18px; background: var(--panel); border-top: 1px solid var(--line); }
+    .shareinp { width: 100%; border: 1px solid var(--line); border-radius: 9px; padding: 9px 10px; background: #fff; font-size: 13px; margin: 6px 0 10px; }
+    /* themes */
+    .tstrip { display: flex; width: 54px; height: 16px; border-radius: 5px; overflow: hidden; border: 1px solid rgba(0,0,0,.1); flex: none; }
+    .tstrip i { flex: 1; }
+    .tstrip.big { width: 100%; height: 54px; border-radius: 10px; margin-bottom: 8px; }
+    .themechips { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 8px 0; }
+    .themechip { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: #fff; border-radius: 9px; padding: 6px 8px; font-size: 12.5px; text-align: left; }
+    .themechip:hover, .thcard:hover, .tcard:hover { border-color: var(--accent); }
+    .thgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; margin-top: 10px; }
+    .thcard { border: 1px solid var(--line); background: #fff; border-radius: 14px; padding: 10px; text-align: left; display: flex; flex-direction: column; gap: 2px; }
+    .thcard small { color: var(--muted); }
+    /* welcome */
+    .wbox { background: var(--bg); border-radius: 22px; width: min(1080px, 100%); max-height: calc(100dvh - 32px); overflow-y: auto; box-shadow: 0 24px 70px rgba(0,0,0,.3); padding: 28px; }
+    .whero { display: grid; grid-template-columns: 1.1fr 1fr; gap: 26px; align-items: center; }
+    .whero h1 { font-size: clamp(26px, 4vw, 40px); line-height: 1.1; margin: 0 0 12px; letter-spacing: -.02em; }
+    .whero p { font-size: 15.5px; color: #4d453e; margin: 0 0 14px; }
+    .whero .muted { font-size: 12.5px; color: var(--muted); }
+    .wimg { width: 100%; border-radius: 16px; box-shadow: var(--shadow); aspect-ratio: 16 / 10; object-fit: cover; }
+    .btn.big { font-size: 15px; padding: 11px 18px; border-radius: 12px; }
+    .wsteps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 26px 0 8px; }
+    .wstep { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+    .wstep span { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700; font-size: 13px; margin-bottom: 6px; }
+    .wstep b { display: block; margin-bottom: 4px; }
+    .wstep p { margin: 0; color: var(--muted); font-size: 13px; }
+    .wbox h2 { font-size: 17px; margin: 22px 0 10px; }
+    .tgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+    .tcard { border: 1px solid var(--line); background: #fff; border-radius: 14px; padding: 8px; text-align: left; display: flex; flex-direction: column; gap: 2px; }
+    .tcard img, .tblank { width: 100%; aspect-ratio: 32 / 21; object-fit: cover; border-radius: 9px; background: #f3efe8; margin-bottom: 4px; }
+    .tblank { display: grid; place-items: center; font-size: 34px; color: var(--muted); }
+    .tcard small { color: var(--muted); font-size: 12px; }
+    .wfoot { text-align: center; margin: 16px 0 0; }
+    .no3d { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; padding: 24px; color: var(--muted); }
+    .no3d b { color: var(--ink); font-size: 16px; }
+    /* help */
+    .help h3 { margin: 0 0 6px; font-size: 15px; }
+    .hsec { margin-bottom: 16px; }
+    .help ol { padding-left: 20px; margin: 0; } .help li { margin: 4px 0; }
+    .keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px 14px; }
+    .keys div { display: flex; gap: 10px; align-items: center; font-size: 13px; }
+    kbd { background: #fff; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; padding: 2px 7px; font: 600 12px Inter, system-ui, sans-serif; white-space: nowrap; }
+    /* report */
+    .report h1 { margin: 0; font-size: 22px; } .rhead p { margin: 4px 0 0; color: var(--muted); }
+    .report h2 { font-size: 16px; margin: 22px 0 6px; } .report h3 { font-size: 14px; margin: 14px 0 6px; }
+    .rnote { color: var(--muted); font-size: 12.5px; margin: 0 0 8px; }
+    .rtable { width: 100%; border-collapse: collapse; font-size: 13px; background: #fff; border-radius: 10px; overflow: hidden; }
+    .rtable th { text-align: left; font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); background: var(--chip); padding: 7px 9px; }
+    .rtable td { padding: 7px 9px; border-top: 1px solid var(--line); vertical-align: middle; }
+    .rtable small { color: var(--muted); }
+    .rsw { display: inline-block; width: 14px; height: 14px; border-radius: 4px; border: 1px solid rgba(0,0,0,.15); vertical-align: -2px; margin-right: 6px; }
+    #printArea { display: none; }
+    @media print {
+      body > *:not(#printArea) { display: none !important; }
+      #printArea { display: block !important; padding: 0; }
+      html, body { height: auto; background: #fff; }
+      .rtable { break-inside: auto; } .rtable tr { break-inside: avoid; }
+      .rsw, .tstrip i { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+
     @media (max-width: 859px) {
       header.top { padding: 0 10px; gap: 8px; }
       .brand span { display: none; }
@@ -191,6 +278,8 @@
       #layoutSeg [data-l="split"] { display: none; }
       .tool { min-width: 52px; padding: 4px 6px; }
       .viewhelp { display: none; } .viewtools input { width: 90px; }
+      .whero { grid-template-columns: 1fr; } .wimg { order: -1; } .wsteps { grid-template-columns: 1fr; } .wbox { padding: 18px; }
+      #btnShot, #btnStyles, .hsep { display: none; } .menu { left: 8px; right: 8px; min-width: 0; }
     }
   </style>
   <script type="importmap">
@@ -208,16 +297,20 @@
 </head>
 <body>
   <header class="top">
-    <div class="brand"><i><svg width="16" height="16" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9H3z" fill="none" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/></svg></i><span>Floor Plan Studio</span></div>
+    <button class="brand" id="brandBtn" title="Home"><i><svg width="16" height="16" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9H3z" fill="none" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/></svg></i><span>Floor Plan Studio</span></button>
     <div class="actions">
-      <button class="hbtn primary" id="btnImport">Import floor plan</button>
-      <button class="hbtn" id="btnUndo" title="Undo (Ctrl/Cmd+Z)">Undo</button>
-      <button class="hbtn" id="btnRedo" title="Redo (Ctrl/Cmd+Shift+Z)">Redo</button>
+      <button class="hbtn primary" id="btnImport" title="Upload a floor plan screenshot or photo">Import floor plan</button>
+      <button class="hbtn icon" id="btnUndo" title="Undo (Ctrl/Cmd+Z)" aria-label="Undo"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/></svg></button>
+      <button class="hbtn icon" id="btnRedo" title="Redo (Ctrl/Cmd+Shift+Z)" aria-label="Redo"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 000 10h3"/></svg></button>
+      <span class="hsep"></span>
+      <button class="hbtn" id="btnStyles" title="Apply a complete look to every room">Styles</button>
+      <button class="hbtn" id="btnReport" title="Paint, flooring, trim and furniture to buy">Shopping list</button>
       <button class="hbtn" id="btnShot" title="Download the current 3D view as an image">Save picture</button>
-      <button class="hbtn" id="btnExport" title="Download your whole design as a file">Export</button>
-      <button class="hbtn" id="btnOpen" title="Open a design file you exported">Open</button>
-      <button class="hbtn" id="btnSample" title="Open the sample apartment in a new tab">Sample</button>
+      <button class="hbtn" id="btnShare" title="Send a copy of this design">Share</button>
+      <button class="hbtn" id="btnMore" aria-haspopup="menu" title="More">More ▾</button>
+      <div id="moreMenu" class="menu" role="menu" hidden></div>
     </div>
+    <button class="hbtn icon" id="btnHelp" title="Help & shortcuts (?)" aria-label="Help">?</button>
     <div class="seg" id="layoutSeg">
       <button data-l="plan">Plan</button><button data-l="split">Both</button><button data-l="3d">3D</button>
     </div>
@@ -269,6 +362,9 @@
       <div id="libGrid"></div>
     </div>
   </div>
+  <div id="welcome" hidden><div class="wbox" role="dialog" aria-modal="true" aria-label="Start a design"><div id="welcomeBody"></div></div></div>
+  <div id="modal" hidden><div class="mbox" id="modalBox" role="dialog" aria-modal="true"></div></div>
+  <div id="printArea"></div>
   <div id="toast"></div>
   <input type="file" id="fileImg" accept="image/*" hidden>
   <input type="file" id="fileJson" accept=".json,application/json" hidden>

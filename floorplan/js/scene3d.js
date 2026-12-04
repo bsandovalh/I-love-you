@@ -9,7 +9,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { floorTexture } from './textures.js';
-import { buildFurniture, CATALOG, BULBS } from './furniture.js';
+import { buildFurniture, CATALOG, BULBS, resolve } from './furniture.js';
 import * as MT from './materials.js';
 import { insetPolygon, matchOpening, centroid, signedArea, bbox } from './geom.js';
 
@@ -637,6 +637,14 @@ export class Scene3D {
           return Math.hypot(gx - pos[0], gz - pos[2]) < (gp.s1 - gp.s0) + 1.2;
         }));
         if (nearDoor) return;
+        // skip corners where something tall (lamp, plant, shelf, wardrobe) stands where the camera would be
+        const blocked = state.furniture.some(f => {
+          const sp = resolve(f);
+          if (sp.h < 4 && f.kind !== 'lamp') return false;
+          const [fx, fz] = W(f), reach = Math.max(sp.w, sp.d) / 2 + (f.kind === 'lamp' && sp.o.style === 'arc' ? 2.2 : 0) + 0.9;
+          return Math.hypot(fx - pos[0], fz - pos[2]) < reach;
+        });
+        if (blocked) return;
         if (k < 6) list.push({ kind: 'eye', roomId: rd.r.id, label: `Corner ${++k}`, pos, target: levelTarget([pos[0], pos[2]], [cx, cz], 5.6, 0.24), fov: 74 });
       });
       const rb = bbox(rd.r.pts), rs = Math.max((rb.x1 - rb.x0) / S, (rb.y1 - rb.y0) / S, 6);

@@ -3,8 +3,11 @@ import { PlanEditor } from './editor2d.js';
 import { newState, sampleState, newRoom, FLOOR_TYPES, PAINTS, TRIMS, uid, defaultSettings } from './state.js';
 import { CATALOG, furnitureDefaults, resolve } from './furniture.js';
 import { autoTrace } from './autotrace.js';
-import { fmtFt, parseLength, centroid, edgeInfo, area, matchOpening, bbox } from './geom.js';
+import { fmtFt, fmtArea, isMetric, setUnits, units, parseLength, centroid, edgeInfo, area, matchOpening, bbox } from './geom.js';
 import { store } from './store.js';
+import { TEMPLATES } from './templates.js';
+import { THEMES, applyTheme } from './themes.js';
+import { buildReport } from './report.js';
 
 const KEY = 'floorplan-studio-v1';
 const $ = s => document.querySelector(s);
@@ -119,7 +122,8 @@ class App {
     this.buildTools();
     this.editor = new PlanEditor($('#plan'), this);
     this.editor.setImage(this.state.image);
-    this.scene = new Scene3D($('#view3d'));
+    try { this.scene = new Scene3D($('#view3d')); }
+    catch (e) { this.scene = noScene(); $('#view3d').append(h('div', { class: 'no3d' }, h('b', {}, '3D is not available on this device'), h('p', {}, 'Your browser or graphics driver blocked WebGL. You can still draw and style your plan; open it on another device to see it in 3D.'))); }
     this.scene.build(this.state);
     this.renderViews();
     this.setLayout(this.layout);
@@ -133,6 +137,7 @@ class App {
     if (q) this.scene.setQuality(q);
     this.renderTabs();
     this.persistTabs();
+    this.bindChrome();
   }
 
   // ---------- state & history
@@ -293,7 +298,7 @@ class App {
         h('button', { class: 'tabx', title: 'Close tab (the design stays saved)', onclick: e => { e.stopPropagation(); this.closeTab(id); } }, '×'));
       list.append(tab);
     }
-    list.append(h('button', { class: 'tabadd', title: 'Open or start another design', onclick: () => this.openLibrary() }, '+'));
+    list.append(h('button', { class: 'tabadd', title: 'Start a new design', onclick: () => this.openWelcome() }, '+'));
     bar.append(list, h('button', { class: 'hbtn libbtn', onclick: () => this.openLibrary() }, `My designs (${this.metas.size})`));
     requestAnimationFrame(() => { const on = bar.querySelector('.tab.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
   }
@@ -350,7 +355,7 @@ class App {
         h('button', { class: 'thumb', title: 'Open', onclick: () => this.openMany([m.id]) }, m.thumb ? h('img', { src: m.thumb, alt: '' }) : h('span', { class: 'muted' }, 'No preview')),
         h('div', { class: 'dinfo' },
           h('div', { class: 'dname' }, h('b', {}, m.name), cur ? h('span', { class: 'badge cur' }, 'Editing') : open ? h('span', { class: 'badge' }, 'Open') : null),
-          h('small', {}, `${m.rooms || 0} rooms · ${m.sqft || 0} sq ft · ${m.items || 0} items`),
+          h('small', {}, `${m.rooms || 0} rooms · ${fmtArea(m.sqft || 0)} · ${m.items || 0} items`),
           h('small', {}, `Edited ${ago(m.updated)} · Created ${new Date(m.created).toLocaleDateString()}`)),
         h('div', { class: 'dact' },
           h('button', { class: 'btn tiny primary', onclick: () => this.openMany([m.id]) }, 'Open'),
@@ -393,7 +398,7 @@ class App {
 
   // ---------- actions
   calibrate(lenPx) {
-    const v = prompt('How long is that line in real life?\nExamples: 12\'  or  12\' 6"  or  12.5', '');
+    const v = prompt(isMetric() ? 'How long is that line in real life?\nExamples: 3.5 m  or  350 cm' : 'How long is that line in real life?\nExamples: 12\'  or  12\' 6"  or  12.5 (feet). Metric works too: 3.5 m', '');
     if (v == null) return;
     const ft = parseLength(v);
     if (!(ft > 0)) { this.toast('Could not read that length. Try something like 12\' 6"'); return; }
@@ -415,7 +420,7 @@ class App {
     this.state.rooms.push(r);
     this.sel = { type: 'room', id: r.id };
     this.changed({ commit: true, panel: true });
-    this.toast(`Traced "${r.name}" (${Math.round(area(r.pts) / this.state.scale ** 2)} sq ft). Click another room, or Esc to finish.`);
+    this.toast(`Traced "${r.name}" (${fmtArea(area(r.pts) / this.state.scale ** 2)}). Click another room, or Esc to finish.`);
   }
 
   viewRoom(id, idx = 0) {
@@ -461,6 +466,8 @@ class App {
       await this.createDesign(s, name);
     }
     this._forceNew = false;
+    this._afterImport = null;
+    if (!$('#welcome').hidden) { this.closeWelcome(); this.dropUntouchedSample(); }
     this.setMode('calibrate');
     this.toast(`"${this.meta.name}" created. Step 2: drag along a wall you know the length of to set the scale.`);
   }
@@ -595,10 +602,12 @@ class App {
     return h('div', { class: 'field' }, h('label', {}, label, opts.extra || null), h('div', { class: 'colorrow' }, inp, sw));
   }
   numField(label, value, set, { min = 0, max = 1000, step = 1, unit = '' } = {}) {
-    const inp = h('input', { type: 'number', value: +(+value).toFixed(2), min, max, step });
+    let k = 1; // inches shown as centimeters in metric mode; values passed to `set` stay in inches
+    if (unit === 'in' && isMetric()) { k = 2.54; unit = 'cm'; step = 1; }
+    const inp = h('input', { type: 'number', value: +(+value * k).toFixed(1), min: +(min * k).toFixed(1), max: +(max * k).toFixed(1), step });
     let pending = false;
     inp.addEventListener('input', () => {
-      const v = parseFloat(inp.value);
+      const v = parseFloat(inp.value) / k;
       if (!isFinite(v)) return;
       if (!pending) { this.checkpoint(); pending = true; }
       set(Math.max(min, Math.min(max, v))); this.changed({});
@@ -650,6 +659,10 @@ class App {
       h('div', { class: 'btnrow' },
         h('button', { class: 'btn', onclick: () => this.duplicateDesign(this.meta.id) }, 'Save a copy to try another look'),
         h('button', { class: 'btn', onclick: () => this.openLibrary() }, 'My designs'))));
+    out.push(this.section('Style the whole home',
+      h('p', { class: 'muted' }, 'Apply a complete look in one click: floors, paint, trim, fabrics, wood tones and lighting. You can fine tune any room afterwards.'),
+      h('div', { class: 'themechips' }, THEMES.map(t => h('button', { class: 'themechip', title: t.blurb, onclick: () => this.useTheme(t) }, themeStrip(t), t.name))),
+      h('div', { class: 'btnrow' }, h('button', { class: 'btn', onclick: () => this.openReport() }, 'Shopping list'), h('button', { class: 'btn', onclick: () => this.openShare() }, 'Share'))));
     out.push(this.section('Bring your floor plan to life',
       h('ol', { class: 'steps' },
         step(1, !!st.image, 'Import your floor plan', 'A screenshot or photo works. You can also paste it (Ctrl/Cmd + V) or drop it on the plan.',
@@ -668,7 +681,7 @@ class App {
     if (st.rooms.length) {
       out.push(this.section('Rooms', h('div', { class: 'list' }, st.rooms.map(r => h('div', { class: 'listrow' },
         h('span', { class: 'dot', style: { background: r.floor.c1, borderColor: r.wall } }),
-        h('button', { class: 'linkish', onclick: () => this.select({ type: 'room', id: r.id }) }, r.name, h('small', {}, ` ${Math.round(area(r.pts) / st.scale ** 2)} sq ft`)),
+        h('button', { class: 'linkish', onclick: () => this.select({ type: 'room', id: r.id }) }, r.name, h('small', {}, ` ${fmtArea(area(r.pts) / st.scale ** 2)}`)),
         h('button', { class: 'btn tiny', onclick: () => this.viewRoom(r.id) }, '3D view'))))));
     }
 
@@ -720,7 +733,7 @@ class App {
     const header = this.section(null,
       h('div', { class: 'crumb' }, h('button', { class: 'linkish', onclick: () => this.select(null) }, '← All rooms'), h('span', {}, 'Room')),
       name,
-      h('p', { class: 'muted' }, `${Math.round(area(r.pts) / S ** 2)} sq ft · ${b} walls`),
+      h('p', { class: 'muted' }, `${fmtArea(area(r.pts) / S ** 2)} · ${b} walls`),
       h('div', { class: 'btnrow' },
         h('button', { class: 'btn primary', onclick: () => this.viewRoom(r.id) }, 'See it in 3D'),
         this.sel.vertex != null && r.pts.length > 3 ? h('button', { class: 'btn', onclick: () => this.deleteSelected() }, 'Delete corner') : null,
@@ -803,6 +816,160 @@ class App {
     $('#lightsBtn').onclick = () => { this.checkpoint(); const s2 = this.state.settings; s2.lightsOn = s2.lightsOn === false; this.syncViewTools(); this.changed({ commit: true, panel: !this.sel }); };
   }
 
+  // ---------- chrome: header menu, modals, welcome, themes, report, share, help
+  bindChrome() {
+    $('#brandBtn').onclick = () => this.openWelcome();
+    $('#btnStyles').onclick = () => this.openThemes();
+    $('#btnReport').onclick = () => this.openReport();
+    $('#btnShare').onclick = () => this.openShare();
+    $('#btnHelp').onclick = () => this.openHelp();
+    const menu = $('#moreMenu'), more = $('#btnMore');
+    more.onclick = e => {
+      e.stopPropagation(); this.renderMoreMenu(); menu.hidden = !menu.hidden;
+      const r = more.getBoundingClientRect();
+      if (window.innerWidth > 859) { menu.style.left = Math.max(8, Math.min(window.innerWidth - 276, r.left)) + 'px'; menu.style.top = r.bottom + 6 + 'px'; }
+    };
+    document.addEventListener('click', e => { if (!menu.hidden && !menu.contains(e.target)) menu.hidden = true; });
+    $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') this.closeModal(); });
+    $('#welcome').addEventListener('click', e => { if (e.target.id === 'welcome' && !this.firstRun) this.closeWelcome(); });
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+
+  renderMoreMenu() {
+    const m = $('#moreMenu'); m.innerHTML = '';
+    const item = (label, fn, sub) => h('button', { class: 'mitem', onclick: () => { m.hidden = true; fn(); } }, label, sub ? h('small', {}, sub) : null);
+    m.append(
+      item('New design', () => this.openWelcome(), 'Screenshot, template or blank'),
+      item('My designs', () => this.openLibrary()),
+      item('Whole-home styles', () => this.openThemes()),
+      item('Shopping list', () => this.openReport(), 'Paint, flooring, furniture'),
+      item('Share link', () => this.openShare()),
+      h('div', { class: 'msep' }),
+      item('Export design file', () => this.exportJSON(), 'Backup or move to another device'),
+      item('Open design file', () => $('#fileJson').click()),
+      item('Open sample apartment', () => this.loadSample()),
+      h('div', { class: 'msep' }),
+      h('div', { class: 'mrow' }, h('span', {}, 'Units'), h('div', { class: 'seg small' },
+        [['imperial', 'ft / in'], ['metric', 'm / cm']].map(([u, l]) => h('button', { class: units() === u ? 'on' : '', onclick: e => { e.stopPropagation(); setUnits(u); this.renderMoreMenu(); this.renderPanel(); this.editor.draw(); this.renderTabs(); this.toast(u === 'metric' ? 'Showing meters and centimeters.' : 'Showing feet and inches.'); } }, l)))),
+      item('Help & shortcuts', () => this.openHelp()),
+    );
+  }
+
+  openModal(title, body, actions = [], wide = false) {
+    const box = $('#modalBox'); box.innerHTML = '';
+    box.classList.toggle('wide', wide);
+    box.append(h('div', { class: 'mhead' }, h('h2', {}, title), h('button', { class: 'libclose', title: 'Close (Esc)', onclick: () => this.closeModal() }, '×')),
+      h('div', { class: 'mbody' }, body), actions.length ? h('div', { class: 'mfoot' }, actions) : null);
+    $('#modal').hidden = false;
+  }
+  closeModal() { $('#modal').hidden = true; }
+
+  // Welcome / new design
+  openWelcome(firstRun = false) {
+    this.firstRun = firstRun;
+    const w = $('#welcomeBody'); w.innerHTML = '';
+    const pick = async fn => { await fn(); this.closeWelcome(); await this.dropUntouchedSample(); };
+    const tplCards = TEMPLATES.map(t => {
+      const st = t.make();
+      return h('button', { class: 'tcard', onclick: () => pick(() => this.createDesign(st, t.name)) },
+        h('img', { src: makeThumb(st), alt: '' }), h('b', {}, t.name), h('small', {}, `${t.blurb} · ${fmtArea(t.sqft)}`));
+    });
+    w.append(
+      h('div', { class: 'whero' },
+        h('div', { class: 'wtext' },
+          h('h1', {}, 'Design your new home before you move in'),
+          h('p', {}, 'Turn a floor plan screenshot into a 3D home. Try paint colors, floors and furniture, see every room in realistic light, and get a shopping list when you love it.'),
+          h('div', { class: 'btnrow' },
+            h('button', { class: 'btn primary big', onclick: () => { this._forceNew = true; $('#fileImg').click(); } }, 'Upload my floor plan'),
+            this.firstRun ? h('button', { class: 'btn big', onclick: () => { this.closeWelcome(); this.firstRun = false; } }, 'Explore the sample home') : h('button', { class: 'btn big', onclick: () => this.closeWelcome() }, 'Back to my design')),
+          h('p', { class: 'muted' }, 'A screenshot from a listing or leasing site, a photo of a paper plan, or a picture saved from a PDF all work.')),
+        h('img', { class: 'wimg', src: './assets/hero.jpg', alt: 'A living room designed in Floor Plan Studio', onerror: e => e.target.remove() })),
+      h('div', { class: 'wsteps' },
+        [['1', 'Bring in your plan', 'Upload a screenshot, set the scale with one wall, and auto-trace the rooms.'],
+          ['2', 'Make it yours', 'Floors, paint, trim, doors, lighting and furniture in true sizes.'],
+          ['3', 'See it and shop it', 'Walk room by room in 3D, save pictures, share a link and print a shopping list.']]
+          .map(([n, t, d]) => h('div', { class: 'wstep' }, h('span', {}, n), h('b', {}, t), h('p', {}, d)))),
+      h('h2', {}, 'Or start from a layout'),
+      h('div', { class: 'tgrid' },
+        ...tplCards,
+        h('button', { class: 'tcard blank', onclick: () => pick(() => this.newBlank()) }, h('div', { class: 'tblank' }, '+'), h('b', {}, 'Blank plan'), h('small', {}, 'Draw your own rooms')),
+        h('button', { class: 'tcard', onclick: () => pick(() => this.loadSample()) }, h('img', { src: makeThumb(sampleState()), alt: '' }), h('b', {}, 'Sample apartment'), h('small', {}, 'Fully furnished example'))),
+      this.metas.size > (this.firstRun ? 1 : 0) ? h('p', { class: 'wfoot' }, h('button', { class: 'linkish', onclick: () => { this.closeWelcome(); this.openLibrary(); } }, `Open one of my designs (${this.metas.size})`)) : null,
+      h('p', { class: 'wfoot muted' }, 'Free, no account. Your designs stay in this browser and nothing is uploaded.'),
+    );
+    $('#welcome').hidden = false;
+  }
+  closeWelcome() { $('#welcome').hidden = true; this.firstRun = false; }
+  async dropUntouchedSample() {
+    const id = this._firstSampleId; this._firstSampleId = null;
+    if (!id || id === this.meta.id || !this.metas.has(id)) return;
+    const hs = this.histMap.get(id);
+    if (hs && hs.hist.length) return; // the person edited it, keep it
+    await store.remove(id); this.metas.delete(id); this.tabs = this.tabs.filter(t => t !== id);
+    this.persistTabs(); this.renderTabs();
+  }
+
+  // Themes
+  openThemes() {
+    const grid = h('div', { class: 'thgrid' }, THEMES.map(t => h('button', { class: 'thcard', onclick: () => { this.useTheme(t); this.closeModal(); } },
+      themeStrip(t, true), h('b', {}, t.name), h('small', {}, t.blurb))));
+    this.openModal('Whole-home styles', h('div', {}, h('p', { class: 'muted' }, 'Pick a look and every room gets matching floors, paint, trim, doors, fabrics, wood tones and lighting. Undo brings your previous look back.'), grid), [], true);
+  }
+  useTheme(t) {
+    this.checkpoint();
+    applyTheme(this.state, t);
+    this.changed({ commit: true, panel: true });
+    this.toast(`${t.name} style applied. Press Undo to go back.`);
+  }
+
+  // Shopping list / report
+  async openReport() {
+    if (this._saveT) await this.flush();
+    const { el, csv } = buildReport(this.state, this.meta.name);
+    this.openModal('Shopping list', el, [
+      h('button', { class: 'btn', onclick: () => download(URL.createObjectURL(new Blob([csv], { type: 'text/csv' })), `${slug(this.meta.name)}-shopping-list.csv`) }, 'Download spreadsheet (CSV)'),
+      h('button', { class: 'btn primary', onclick: () => { const pa = $('#printArea'); pa.innerHTML = ''; pa.append(el.cloneNode(true)); window.print(); } }, 'Print or save as PDF'),
+    ], true);
+  }
+
+  // Share link
+  async openShare() {
+    let url;
+    try { url = `${location.origin}${location.pathname}#design=${await encodeDesign(this.state)}&name=${encodeURIComponent(this.meta.name)}`; }
+    catch (e) { this.toast('This browser could not make a share link. Use Export instead.'); return; }
+    const inp = h('input', { type: 'text', readonly: true, value: url, class: 'shareinp' });
+    const copy = h('button', { class: 'btn primary', onclick: async () => { try { await navigator.clipboard.writeText(url); copy.textContent = 'Copied'; } catch (e) { inp.select(); document.execCommand('copy'); copy.textContent = 'Copied'; } } }, 'Copy link');
+    const big = url.length > 60000;
+    this.openModal('Share this design', h('div', {},
+      h('p', {}, 'Anyone who opens this link gets their own copy of the design to look at and change. Your copy stays as it is.'),
+      inp,
+      this.state.image ? h('p', { class: 'muted' }, 'The floor plan screenshot is not included in the link, so links stay short. Everything you traced and styled is.') : null,
+      big ? h('p', { class: 'muted' }, 'This design is large, so the link is long. If it does not open, use Export design file instead.') : null,
+      navigator.share ? h('button', { class: 'btn', onclick: () => navigator.share({ title: this.meta.name, text: 'Take a look at my home design', url }).catch(() => {}) }, 'Share with an app') : null,
+    ), [copy]);
+    setTimeout(() => inp.select(), 30);
+  }
+
+  // Help
+  openHelp() {
+    const sec = (t, ...kids) => h('section', { class: 'hsec' }, h('h3', {}, t), ...kids);
+    const keys = [['V', 'Select'], ['S', 'Set scale'], ['A', 'Auto-trace'], ['P', 'Draw room'], ['B', 'Rectangle room'], ['D', 'Door'], ['W', 'Window'], ['O', 'Opening'],
+      ['Esc', 'Cancel or deselect'], ['Enter', 'Finish a room'], ['Delete', 'Remove selected'], ['R', 'Rotate furniture 90°'], ['Arrows', 'Nudge furniture (Shift: 6")'],
+      ['Ctrl/Cmd + D', 'Duplicate'], ['Ctrl/Cmd + Z', 'Undo'], ['Shift + Ctrl/Cmd + Z', 'Redo'], ['Space + drag', 'Pan the plan'], ['?', 'This help']];
+    this.openModal('Help & shortcuts', h('div', { class: 'help' },
+      sec('Getting started',
+        h('ol', {}, h('li', {}, 'Upload a screenshot of your floor plan (or paste it with Ctrl/Cmd + V, or drop it on the plan).'),
+          h('li', {}, 'Set the scale: drag along one wall you know and type its length, like 12\' 6" or 3.8 m.'),
+          h('li', {}, 'Auto-trace: click inside each room. If a trace spills into the next room, raise Gap closing.'),
+          h('li', {}, 'Add doors, windows and openings by clicking on walls, then drag them along the wall.'),
+          h('li', {}, 'Click any room, door, window or furniture to change it. Use Whole-home styles for a quick start.'))),
+      sec('Seeing it in 3D', h('p', {}, 'Pick a room above the 3D view to stand in its doorway or a corner, or see it from above. Drag to look around, scroll or pinch to zoom. Use the Time slider to watch daylight move through your windows, and Lights to switch lamps on and off.')),
+      sec('Keyboard shortcuts', h('div', { class: 'keys' }, keys.map(([k, d]) => h('div', {}, h('kbd', {}, k), h('span', {}, d))))),
+      sec('Saving and privacy', h('p', {}, 'Every design saves automatically in this browser. Nothing is uploaded and there is no account. Use Export design file to keep a backup or move a design to another device, and Share link to send a copy to someone.')),
+      sec('Good to know', h('p', {}, 'Amounts in the shopping list are estimates. Always measure your space and check with your store before buying. A PDF floor plan cannot be imported directly; take a screenshot of it instead.')),
+    ), [], true);
+  }
+
   renderViewsSoon() { clearTimeout(this._rvT); this._rvT = setTimeout(() => this.renderViews(), 300); }
 
   openingPanel(o) {
@@ -815,7 +982,7 @@ class App {
       h('h2', {}, title, h('small', {}, names.length ? ` · ${names.join(' / ')}` : ' · not on a wall')),
       this.selectField('Type', o.type, [['door', 'Door'], ['window', 'Window'], ['opening', 'Opening (no door)']], v => {
         const keep = { id: o.id, x: o.x, y: o.y };
-        const defs = { door: { width: 3, style: 'panel', swingOut: false, hingeRight: false, openAngle: 70 }, window: { width: 4, sill: 2.75, height: 4.5, grid: false, treatment: 'curtains', treatColor: '#e9e2d4' }, opening: { width: 4, height: 7, cased: true } }[v];
+        const defs = { door: { width: 3, style: 'panel', swingOut: false, hingeRight: false, openAngle: 88 }, window: { width: 4, sill: 2.75, height: 4.5, grid: false, treatment: 'curtains', treatColor: '#e9e2d4' }, opening: { width: 4, height: 7, cased: true } }[v];
         for (const k of Object.keys(o)) delete o[k];
         Object.assign(o, keep, defs, { type: v, frameColor: null, doorColor: null });
       }),
@@ -922,11 +1089,8 @@ class App {
     $('#fileImg').addEventListener('change', e => { const f = e.target.files[0]; if (f) this.importImage(f); e.target.value = ''; });
     $('#fileJson').addEventListener('change', e => { const f = e.target.files[0]; if (f) this.importJSON(f); e.target.value = ''; });
     $('#btnImport').onclick = () => $('#fileImg').click();
-    $('#btnSample').onclick = () => this.loadSample();
     $('#btnUndo').onclick = () => this.undo();
     $('#btnRedo').onclick = () => this.redo();
-    $('#btnExport').onclick = () => this.exportJSON();
-    $('#btnOpen').onclick = () => $('#fileJson').click();
     $('#btnShot').onclick = () => this.snapshotImage();
     document.querySelectorAll('#layoutSeg button').forEach(b => (b.onclick = () => this.setLayout(b.dataset.l)));
 
@@ -941,6 +1105,9 @@ class App {
 
     window.addEventListener('keydown', e => {
       if (!$('#library').hidden) { if (e.key === 'Escape') this.closeLibrary(); return; }
+      if (!$('#modal').hidden) { if (e.key === 'Escape') this.closeModal(); return; }
+      if (!$('#welcome').hidden) { if (e.key === 'Escape' && !this.firstRun) this.closeWelcome(); return; }
+      if (e.key === '?' && !['input', 'textarea', 'select'].includes((e.target.tagName || '').toLowerCase())) { this.openHelp(); return; }
       const tag = (e.target.tagName || '').toLowerCase();
       const typing = ['input', 'textarea', 'select'].includes(tag) && e.target.type !== 'range' && e.target.type !== 'checkbox';
       const mod = e.ctrlKey || e.metaKey;
@@ -980,11 +1147,41 @@ function svg(d) {
   p.setAttribute('stroke-width', '1.8'); p.setAttribute('stroke-linecap', 'round'); p.setAttribute('stroke-linejoin', 'round');
   s.append(p); return s;
 }
+function slug(n) { return (n || 'design').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'design'; }
+function themeStrip(t, big) {
+  const cols = [t.floor.c1, Array.isArray(t.wall) ? t.wall[0] : t.wall, t.accent || t.wall[1], t.sofa, t.rug[1], t.trim];
+  return h('span', { class: 'tstrip' + (big ? ' big' : '') }, cols.map(c => h('i', { style: { background: c } })));
+}
+function noScene() {
+  return { views: { overview: null, rooms: {} }, mode: 'orbit', quality: 'fast', currentView: null, build() {}, setView() {}, resize() {}, setQuality() {}, snapshot() { return ''; } };
+}
+async function encodeDesign(st) {
+  const { image, ...rest } = st; void image;
+  let bytes = new TextEncoder().encode(JSON.stringify(rest)), tag = 'r';
+  if (window.CompressionStream) {
+    const cs = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+    bytes = new Uint8Array(await new Response(cs).arrayBuffer()); tag = 'z';
+  }
+  let bin = ''; for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return tag + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+async function decodeDesign(code) {
+  const tag = code[0]; let b64 = code.slice(1).replace(/-/g, '+').replace(/_/g, '/');
+  while (b64.length % 4) b64 += '=';
+  let bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  if (tag === 'z') { const ds = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')); bytes = new Uint8Array(await new Response(ds).arrayBuffer()); }
+  const st = JSON.parse(new TextDecoder().decode(bytes));
+  if (!st || !Array.isArray(st.rooms)) throw new Error('bad design');
+  st.image = null;
+  return st;
+}
 function download(url, name) { const a = h('a', { href: url, download: name }); document.body.append(a); a.click(); a.remove(); }
 
 async function boot() {
   let metas = [];
   try { metas = await store.list(); } catch (e) { metas = []; }
+  const firstRun = !metas.length && !legacySaved();
+  let firstSampleId = null;
   if (!metas.length) {
     const legacy = legacySaved();
     const st = normalize(legacy || sampleState());
@@ -992,6 +1189,7 @@ async function boot() {
     Object.assign(m, statsOf(st)); m.thumb = makeThumb(st);
     try { await store.save(m, st); } catch (e) { /* ignore */ }
     metas = [m];
+    if (!legacy) firstSampleId = m.id;
   }
   const saved = readTabs() || {};
   let tabs = (saved.open || []).filter(id => metas.some(m => m.id === id));
@@ -999,6 +1197,20 @@ async function boot() {
   let active = tabs.includes(saved.active) ? saved.active : tabs[0];
   let st = await store.load(active).catch(() => null);
   if (!st) { st = sampleState(); }
-  window.app = new App(normalize(st), metas.find(m => m.id === active), metas, tabs);
+  const app = (window.app = new App(normalize(st), metas.find(m => m.id === active), metas, tabs));
+  app._firstSampleId = firstSampleId;
+  // Opened from a share link: add the shared design as a new copy.
+  const hm = location.hash.match(/#design=([^&]+)(?:&name=([^&]*))?/);
+  if (hm) {
+    history.replaceState(null, '', location.pathname + location.search);
+    try {
+      const shared = await decodeDesign(hm[1]);
+      await app.createDesign(shared, decodeURIComponent(hm[2] || 'Shared design').slice(0, 80));
+      await app.dropUntouchedSample();
+      app.toast(`Opened "${app.meta.name}". It is your own copy, so change anything you like.`);
+      return;
+    } catch (e) { app.toast('That share link could not be opened. It may be cut off.'); }
+  }
+  if (firstRun) app.openWelcome(true);
 }
 boot();

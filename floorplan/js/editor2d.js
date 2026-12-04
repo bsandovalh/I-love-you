@@ -1,5 +1,5 @@
 // 2D plan editor: trace rooms over the screenshot, place doors, windows and furniture.
-import { centroid, area, pointInPoly, nearestEdge, matchOpening, edgeInfo, fmtFt, bbox, projectOnSegment } from './geom.js';
+import { centroid, area, pointInPoly, nearestEdge, matchOpening, edgeInfo, fmtFt, fmtArea, isMetric, bbox, projectOnSegment } from './geom.js';
 import { CATALOG, resolve, footprint } from './furniture.js';
 import { newRoom, newOpening, uid } from './state.js';
 
@@ -339,7 +339,7 @@ export class PlanEditor {
         const S = this.st.scale, { hd, anchor, a } = d;
         const vx = p.x - anchor.x, vy = p.y - anchor.y;
         const lx = (vx * Math.cos(a) + vy * Math.sin(a)) / S, ly = (-vx * Math.sin(a) + vy * Math.cos(a)) / S;
-        const snap = v => (e.shiftKey ? Math.round(v * 24) / 24 : Math.round(v * 12) / 12); // 1" (or 1/2" with Shift)
+        const snap = v => (isMetric() ? Math.round(v * 30.48) / 30.48 : e.shiftKey ? Math.round(v * 24) / 24 : Math.round(v * 12) / 12); // 1 cm, or 1" (1/2" with Shift)
         let w = d.w, dd = d.d;
         if (hd.sx) w = Math.max(0.5, snap(hd.sx * lx));
         if (hd.sy) dd = Math.max(0.5, snap(hd.sy * ly));
@@ -570,7 +570,7 @@ export class PlanEditor {
       roundRect(g, c.x - tw / 2, c.y - 17, tw, 34, 8); g.fill();
       g.fillStyle = '#2b2622'; g.fillText(label, c.x, c.y - 6);
       g.font = '11px Inter, system-ui, sans-serif'; g.fillStyle = '#6b625a';
-      g.fillText(`${Math.round(sqft)} sq ft`, c.x, c.y + 8);
+      g.fillText(fmtArea(sqft), c.x, c.y + 8);
     }
     const sr = this.selRoom();
     if (sr) {

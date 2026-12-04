@@ -122,24 +122,44 @@ export function insetPolygon(P, t) {
   });
 }
 
+// ---------- units (imperial feet/inches or metric). Internally everything is feet.
+let UNITS = 'imperial';
+try { UNITS = localStorage.getItem('floorplan-studio-v1:units') || (/^en-(US|LR|MM)$/i.test(navigator.language || 'en-US') ? 'imperial' : 'metric'); } catch (e) { /* ignore */ }
+export function units() { return UNITS; }
+export function setUnits(u) { UNITS = u === 'metric' ? 'metric' : 'imperial'; try { localStorage.setItem('floorplan-studio-v1:units', UNITS); } catch (e) { /* ignore */ } }
+export const isMetric = () => UNITS === 'metric';
+
+// Format a length given in feet.
 export function fmtFt(ft) {
   if (!isFinite(ft)) return '';
+  if (isMetric()) {
+    const cm = ft * 30.48;
+    return cm >= 100 ? `${(cm / 100).toFixed(2)} m` : `${Math.round(cm)} cm`;
+  }
   let inches = Math.round(ft * 12);
   const f = Math.floor(inches / 12), i = inches - f * 12;
   return i ? `${f}' ${i}"` : `${f}'`;
 }
+export const fmtLen = fmtFt;
+// Format an area given in square feet.
+export function fmtArea(sqft) {
+  return isMetric() ? `${(sqft * 0.092903).toFixed(1)} m²` : `${Math.round(sqft)} sq ft`;
+}
 
-// Parse "12'6\"", "12 6", "12.5", "150in", "150\"" into feet.
+// Parse "12'6\"", "12 6", "12.5", "150in", "3.5m", "350cm" into feet.
 export function parseLength(str) {
   if (str == null) return NaN;
-  const s = String(str).trim().toLowerCase().replace(/feet|foot|ft/g, "'").replace(/inches|inch|in/g, '"');
-  let m = s.match(/^(\d+(?:\.\d+)?)\s*'\s*(?:(\d+(?:\.\d+)?)\s*"?)?$/);
+  let s = String(str).trim().toLowerCase().replace(/,/g, '.');
+  let m = s.match(/^(\d+(?:\.\d+)?)\s*(mm|cm|m)$/);
+  if (m) { const v = parseFloat(m[1]); return (m[2] === 'mm' ? v / 1000 : m[2] === 'cm' ? v / 100 : v) / 0.3048; }
+  s = s.replace(/feet|foot|ft/g, "'").replace(/inches|inch|in/g, '"').replace(/[\u2019\u2032]/g, "'").replace(/[\u201d\u2033]/g, '"');
+  m = s.match(/^(\d+(?:\.\d+)?)\s*'\s*(?:(\d+(?:\.\d+)?)\s*"?)?$/);
   if (m) return parseFloat(m[1]) + (m[2] ? parseFloat(m[2]) / 12 : 0);
   m = s.match(/^(\d+(?:\.\d+)?)\s*"$/);
   if (m) return parseFloat(m[1]) / 12;
   m = s.match(/^(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)$/);
   if (m) return parseFloat(m[1]) + parseFloat(m[2]) / 12;
   m = s.match(/^(\d+(?:\.\d+)?)$/);
-  if (m) return parseFloat(m[1]);
+  if (m) return isMetric() ? parseFloat(m[1]) / 0.3048 : parseFloat(m[1]); // bare number: meters or feet
   return NaN;
 }

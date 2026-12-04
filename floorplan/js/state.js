@@ -78,7 +78,7 @@ export function newRoom(name, pts, type = 'wood') {
 
 export function newOpening(type, x, y) {
   const base = { id: uid(), type, x, y };
-  if (type === 'door') return { ...base, width: 3, style: 'panel', swingOut: false, hingeRight: false, openAngle: 70, doorColor: null, frameColor: null };
+  if (type === 'door') return { ...base, width: 3, style: 'panel', swingOut: false, hingeRight: false, openAngle: 88, doorColor: null, frameColor: null };
   if (type === 'window') return { ...base, width: 4, sill: 2.75, height: 4.5, grid: false, frameColor: null, treatment: 'curtains', treatColor: '#e9e2d4' };
   return { ...base, type: 'opening', width: 4, height: 7, frameColor: null, cased: true };
 }

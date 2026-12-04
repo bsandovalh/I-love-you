@@ -1,57 +1,72 @@
 # Floor Plan Studio
 
-Turn a screenshot of an apartment floor plan into a 3D model you can decorate.
+Design your new home before you move in. Turn a floor plan screenshot into a 3D
+home, try paint, floors, lighting and furniture in true sizes, see every room in
+realistic light, and print a shopping list. Free, no account, and everything stays
+on the person's own device.
 
-## Use it
+## What people can do
 
-Open `floorplan/index.html` through a web server (for example GitHub Pages at
-`https://<user>.github.io/I-love-you/floorplan/`, or run `python3 -m http.server` in
-this folder and visit http://localhost:8000). Opening the file directly from disk
-will not work because browsers block ES modules on `file://`.
+- **Start any way they like:** upload a screenshot or photo of a floor plan (or paste
+  or drop it), pick a starter layout (studio, 1, 2 or 3 bedroom), open the furnished
+  sample, or draw a blank plan.
+- **Bring a plan to life:** set the scale with one known wall, auto-trace rooms by
+  clicking inside them, place doors, windows and openings.
+- **Style everything:** one-click whole-home styles (Scandinavian, Modern Farmhouse,
+  Mid-Century, Japandi, Coastal, Industrial, Classic, Bold), then fine tune floors
+  (wood, herringbone, carpet, tile, checkerboard, marble, concrete), wall paint and
+  accent walls, trim, doors and frames, windows and curtains, ceiling fixtures and lamps.
+- **Furnish in real sizes:** 30+ pieces with common size presets, drag handles on
+  the plan, and options such as sofa type and length, TV size and bed size.
+- **See it in 3D:** stand in each doorway or corner, look around, change the time of
+  day to watch sunlight move through the windows, switch lights on and off, save
+  pictures.
+- **Shop it:** a shopping list with paint by color (gallons or liters, two coats,
+  openings subtracted), flooring with waste allowance, baseboard, doors, windows and
+  furniture by room. Print it, save it as PDF or download a spreadsheet.
+- **Keep and share:** every design autosaves; many designs, tabs, search and sort;
+  share links that open as a copy; export and import design files.
+- Feet and inches or metric, works on phones, installable as an app, and works
+  offline after the first visit.
 
-1. **Import floor plan**: choose, paste (Ctrl/Cmd + V) or drop a screenshot.
-2. **Set scale**: drag along a wall you know the length of and type it (`12' 6"`).
-3. **Trace rooms**: Auto-trace (click inside each room) or draw the corners.
-4. **Doors / windows / openings**: click a wall to place, then drag along it.
-5. **Style**: click anything to change floors (wood, herringbone, carpet, tile,
-   checkerboard, marble, concrete), wall paint, accent walls, baseboards, ceilings,
-   doors, door frames, window frames, curtains and lighting. Add and arrange furniture.
-6. **See it**: pick a room above the 3D view to stand in its doorway, in a corner,
-   or look from above. Drag to look around. "Save picture" downloads the view.
+## Publish it
 
-### Lighting and realism
+It is a static site with no build step and no server code. Publish the contents of
+this `floorplan/` folder on any static host:
 
-The 3D view renders with soft contact shadows (ambient occlusion), sunlight that
-comes in through your windows and moves with the **Time** slider, a sky outside,
-and a gentle glow on light bulbs. Each room has a ceiling light (flush mount,
-pendant, chandelier, recessed cans, ceiling fan or none) with on/off, brightness,
-bulb color and finish. Add floor lamps (drum, arc, tripod, uplight), table lamps,
-pendants and wall sconces; every lamp really lights the room. **Render quality**
-can be switched to Fast on slower phones.
+- **GitHub Pages:** Settings, Pages, deploy from the branch. The app is then at
+  `https://<user>.github.io/<repo>/floorplan/`. For a cleaner address, put the
+  contents of this folder in its own repository.
+- **Netlify, Vercel or Cloudflare Pages:** set the publish directory to `floorplan`
+  (no build command), or drag the folder onto Netlify's deploy page.
 
-### Furniture options
+It must be served over HTTPS (or `localhost`) for saving, offline mode and install
+to work. Opening `index.html` straight from disk does not work because browsers
+block ES modules on `file://`. To try it locally: `python3 -m http.server` inside
+this folder, then visit http://localhost:8000.
 
-Sofas: standard, L sectional or sofa with chaise (left/right), length presets from
-5' to 10', track/rolled/slope/no arms, pillow/tight/tufted back, linen, velvet,
-bouclé or leather, wood/metal/skirted legs and throw pillows. TVs: 32" to 85" on a
-stand or wall mounted at any height, screen on or off. Beds in twin to cal king with
-five headboards. Dining tables with 0 to 8 chairs, rugs in six patterns and common
-sizes, coffee table shapes and tops, islands with bar stools and more.
+When you change files, bump `CACHE` in `sw.js` so returning visitors get the update.
 
-### Multiple designs
+## Privacy
 
-Every layout is its own saved design and autosaves as you work (stored in your
-browser with IndexedDB). Open several at once as tabs across the top, and use
-**My designs** to search, sort (last edited, newest, oldest, name, size, rooms),
-open several in tabs, duplicate, rename, export or delete, one at a time or in
-bulk. **Save a copy** makes a variation (for example a bold paint scheme) without
-touching the original. Use **Export** / **Open** to keep file backups or move
-designs to another device.
+There is no backend. Designs are stored in the visitor's browser (IndexedDB) and
+are never uploaded. Share links carry the design inside the link itself (the floor
+plan screenshot is left out).
+
+## Files
+
+- `index.html`: page, styles and import map
+- `js/app.js`: app shell, panels, designs and tabs, welcome, sharing
+- `js/editor2d.js`: 2D plan editor; `js/autotrace.js`: room detection from screenshots
+- `js/scene3d.js`: 3D renderer, lighting and camera views
+- `js/furniture.js`, `js/materials.js`, `js/textures.js`: furniture, materials, floors
+- `js/templates.js`, `js/themes.js`, `js/report.js`: starter layouts, styles, shopping list
+- `js/store.js`: saved designs; `js/geom.js`: geometry and units
+- `vendor/`: Three.js r160 (MIT license, see `vendor/THREE_LICENSE`)
 
 ## Shortcuts
 
 V select, S set scale, A auto-trace, P draw room, B rectangle, D door, W window,
 O opening, Esc cancel, Enter finish room, Delete remove, R rotate furniture 90°,
-arrows nudge, Ctrl/Cmd + D duplicate, Ctrl/Cmd + Z undo, Shift + Ctrl/Cmd + Z redo.
-
-Three.js (MIT) is vendored in `vendor/`.
+arrows nudge, Ctrl/Cmd + D duplicate, Ctrl/Cmd + Z undo, Shift + Ctrl/Cmd + Z redo,
+? help.
