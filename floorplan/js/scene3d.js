@@ -89,6 +89,10 @@ export class Scene3D {
     this.composer.addPass(new OutputPass());
 
     this._bindLook();
+    this.selGroup = new THREE.Group();
+    this.scene.add(this.selGroup);
+    this.selMat = new THREE.MeshBasicMaterial({ color: '#ff7a2e', toneMapped: false });
+    this._bindPick();
     this.dirty = true;
     this.controls.addEventListener('change', () => { this.dirty = true; });
     new ResizeObserver(() => this.resize()).observe(container);
@@ -204,6 +208,93 @@ export class Scene3D {
   snapshot() {
     this.render();
     return this.renderer.domElement.toDataURL('image/png');
+  }
+
+  // Render the current view at an exact size (for Full HD / 4K pictures), then restore.
+  renderImage(w, h) {
+    const r = this.renderer, pr = r.getPixelRatio(), cam = this.camera, aspect = cam.aspect;
+    const sel = this.selGroup.visible; this.selGroup.visible = false;
+    r.setPixelRatio(1); r.setSize(w, h, false);
+    this.composer.setPixelRatio(1); this.composer.setSize(w, h);
+    cam.aspect = w / h; cam.updateProjectionMatrix();
+    this.render();
+    const url = r.domElement.toDataURL('image/jpeg', 0.93);
+    this.selGroup.visible = sel;
+    r.setPixelRatio(pr); cam.aspect = aspect; cam.updateProjectionMatrix();
+    this.resize();
+    return url;
+  }
+
+  // ---- picking: click things in 3D to select them
+  _pickAt(clientX, clientY) {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const v = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    this._ray = this._ray || new THREE.Raycaster();
+    this._ray.setFromCamera(v, this.camera);
+    const hits = this._ray.intersectObject(this.root, true);
+    for (const hgt of hits) {
+      let o = hgt.object;
+      if (o.material && o.material.transparent && o.material.opacity < 0.5) continue; // see through glass
+      while (o && !o.userData.pick) o = o.parent;
+      if (o) return o.userData.pick;
+    }
+    return null;
+  }
+
+  _bindPick() {
+    const el = this.renderer.domElement;
+    let down = null;
+    el.addEventListener('contextmenu', e => e.preventDefault());
+    el.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, b: e.button }; });
+    el.addEventListener('pointerup', e => {
+      if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) { down = null; return; }
+      const pick = this._pickAt(e.clientX, e.clientY);
+      if (down.b === 0 && this.onPick) this.onPick(pick, e);
+      if (down.b === 2 && this.onContext) this.onContext(pick, e);
+      down = null;
+    });
+    el.addEventListener('dblclick', e => { const pick = this._pickAt(e.clientX, e.clientY); if (pick && this.onDblPick) this.onDblPick(pick); });
+    let raf = 0;
+    el.addEventListener('pointermove', e => {
+      if (e.buttons || raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        const pick = this._pickAt(e.clientX, e.clientY);
+        el.style.cursor = pick && pick.type !== 'room' ? 'pointer' : this.mode === 'eye' ? 'grab' : '';
+        if (this.onHover) this.onHover(pick, e);
+      });
+    });
+    el.addEventListener('pointerleave', () => { if (this.onHover) this.onHover(null); });
+  }
+
+  setSelection(sel) { this.selection = sel; this._drawSel(); }
+
+  // An orange outline on the floor around the selected furniture or room.
+  _drawSel() {
+    const grp = this.selGroup;
+    while (grp.children.length) { const c = grp.children.pop(); c.geometry.dispose(); }
+    const sel = this.selection, st = this.state;
+    this.dirty = true;
+    if (!sel || !st) return;
+    const S = st.scale, W = p => [p.x / S - this.cx, p.y / S - this.cz];
+    const bar = (a, b, y) => {
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.01) return;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(L, 0.04, 0.09), this.selMat);
+      m.position.set((a[0] + b[0]) / 2, y, (a[1] + b[1]) / 2);
+      m.rotation.y = Math.atan2(-(b[1] - a[1]), b[0] - a[0]);
+      grp.add(m);
+    };
+    if (sel.type === 'furniture') {
+      const f = st.furniture.find(x => x.id === sel.id); if (!f) return;
+      const sp = resolve(f), [x, z] = W(f), a = (-(f.rot || 0) * Math.PI) / 180, pad = 0.25;
+      const hw = sp.w / 2 + pad, hd = sp.d / 2 + pad;
+      const c = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([lx, lz]) => [x + lx * Math.cos(a) + lz * Math.sin(a), z - lx * Math.sin(a) + lz * Math.cos(a)]);
+      for (let i = 0; i < 4; i++) bar(c[i], c[(i + 1) % 4], 0.05);
+    } else if (sel.type === 'room') {
+      const r = st.rooms.find(x => x.id === sel.id); if (!r || r.pts.length < 3) return;
+      const P = insetPolygon(r.pts.map(W), st.settings.wallThickness + 0.12);
+      for (let i = 0; i < P.length; i++) bar(P[i], P[(i + 1) % P.length], 0.04);
+    }
   }
 
   // Ceiling light fixture meshes. Returns the light height.
@@ -360,7 +451,7 @@ export class Scene3D {
       rd.floorMat = fm;
       const fg = new THREE.ShapeGeometry(new THREE.Shape(P.map(p => new THREE.Vector2(p[0], -p[1]))));
       fg.rotateX(-Math.PI / 2);
-      const floor = new THREE.Mesh(fg, fm); floor.receiveShadow = true; root.add(floor);
+      const floor = new THREE.Mesh(fg, fm); floor.receiveShadow = true; floor.userData.pick = { type: 'room', id: r.id }; root.add(floor);
 
       if (eye) {
         const cg = new THREE.ShapeGeometry(new THREE.Shape(P.map(p => new THREE.Vector2(p[0], p[1]))));
@@ -373,7 +464,7 @@ export class Scene3D {
         const wm = M((r.accents && r.accents[i]) || r.wall, 0.93);
         const Pt = s => [e.a[0] + e.d[0] * s, e.a[1] + e.d[1] * s];
         const In = s => (s <= 1e-6 ? e.qa : s >= e.L - 1e-6 ? e.qb : [Pt(s)[0] + e.n[0] * t, Pt(s)[1] + e.n[1] * t]);
-        const seg = (s0, s1, y0, y1) => { if (s1 - s0 > 0.01 && y1 - y0 > 0.01) prism([Pt(s0), Pt(s1), In(s1), In(s0)], y0, y1, wm); };
+        const seg = (s0, s1, y0, y1) => { if (s1 - s0 > 0.01 && y1 - y0 > 0.01) prism([Pt(s0), Pt(s1), In(s1), In(s0)], y0, y1, wm).userData.pick = { type: 'room', id: r.id, wall: i }; };
         const gaps = e.gaps.slice().sort((g1, g2) => g1.s0 - g2.s0);
         let cur = 0;
         for (const gp of gaps) {
@@ -416,7 +507,11 @@ export class Scene3D {
       mesh.castShadow = cast; mesh.receiveShadow = true;
       root.add(mesh); return mesh;
     };
+    let mark = root.children.length, prevId = null;
+    const tagSince = () => { for (let k = mark; k < root.children.length; k++) root.children[k].userData.pick = { type: 'opening', id: prevId }; mark = root.children.length; };
     for (const list of placed) {
+      if (prevId) tagSince(); else mark = root.children.length;
+      prevId = list[0].o.id;
       const g0 = list[0], e = g0.e, o = g0.o;
       let lo = 0, hi = t;
       for (const gk of list.slice(1)) {
@@ -523,6 +618,8 @@ export class Scene3D {
     }
 
 
+    if (prevId) tagSince();
+
     // ---- furniture (lamps carry their own lights)
     const env = { ceiling: Hfull, lightsOn };
     for (const f of state.furniture) {
@@ -532,6 +629,7 @@ export class Scene3D {
       const [x, z] = W(f);
       g.position.set(x, 0, z);
       g.rotation.y = (-(f.rot || 0) * Math.PI) / 180;
+      g.userData.pick = { type: 'furniture', id: f.id };
       root.add(g);
     }
 
@@ -652,6 +750,7 @@ export class Scene3D {
       views.rooms[rd.r.id] = list;
     }
     this.views = views;
+    this._drawSel();
     this.span = span;
     if (!this.currentView) this.setView(views.overview);
   }

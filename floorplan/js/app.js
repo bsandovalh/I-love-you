@@ -35,7 +35,9 @@ const MODES = [
   ['door', 'Door', 'M5 20V4h9v16M5 20h14M11 12h1'],
   ['window', 'Window', 'M4 4h16v16H4zM12 4v16M4 12h16'],
   ['opening', 'Opening', 'M4 20V6a8 8 0 0116 0v14'],
+  ['measure', 'Measure', 'M3 8h18v8H3zM7 8v3M11 8v4M15 8v3M19 8v4'],
 ];
+const MODE_KEYS = { select: 'V', calibrate: 'S', wand: 'A', room: 'P', rect: 'B', door: 'D', window: 'W', opening: 'O', measure: 'M' };
 
 const HINTS = {
   select: 'Click a room, door, window or furniture to edit it. Drag to move things. Double click a room to see it in 3D. Scroll or pinch to zoom; drag empty space to pan.',
@@ -46,6 +48,7 @@ const HINTS = {
   door: 'Click on a wall to add a door. Then drag it along the wall to position it.',
   window: 'Click on an outside wall to add a window.',
   opening: 'Click on a wall to add a doorless opening (archway or pass through).',
+  measure: 'Drag to measure any distance. Lines snap straight; hold Shift for any angle. Esc clears the tape.',
 };
 
 function legacySaved() {
@@ -117,7 +120,6 @@ class App {
     this.wand = { threshold: 150, gapFt: 1.6, ignoreThin: true };
     this.activeRoomView = null;
     this.layout = (() => { try { return localStorage.getItem(KEY + ':layout'); } catch (e) { return null; } })() || 'split';
-    if (window.innerWidth < 860 && this.layout === 'split') this.layout = 'plan';
 
     this.buildTools();
     this.editor = new PlanEditor($('#plan'), this);
@@ -138,6 +140,7 @@ class App {
     this.renderTabs();
     this.persistTabs();
     this.bindChrome();
+    this.bindWorkspace();
   }
 
   // ---------- state & history
@@ -148,6 +151,7 @@ class App {
   redo() { if (!this.fut.length) return this.toast('Nothing to redo'); this.hist.push(this.snapshot()); this.restore(this.fut.pop()); this.afterRestore(); }
   afterRestore() {
     if (this.sel && !this.findSel()) this.sel = null;
+    this.scene.setSelection?.(this.sel);
     this.changed({ commit: true, panel: true });
   }
   findSel() {
@@ -288,7 +292,9 @@ class App {
 
   renderTabs() {
     const bar = $('#tabs'); if (!bar) return;
+    const tog = $('#panelToggle');
     bar.innerHTML = '';
+    if (tog) bar.append(tog);
     const list = h('div', { class: 'tablist' });
     for (const id of this.tabs) {
       const m = this.metas.get(id); if (!m) continue;
@@ -370,6 +376,7 @@ class App {
     this.hoverEdge = null;
     this.renderPanel();
     this.editor.draw();
+    this.scene.setSelection?.(sel);
   }
 
   setMode(m) {
@@ -430,7 +437,7 @@ class App {
       this.activeRoomView = { roomId: id, label: list[Math.min(idx, list.length - 1)].label };
       this.scene.setView(list[Math.min(idx, list.length - 1)]);
       this.renderViews();
-      if (this.layout === 'plan') this.setLayout(window.innerWidth < 860 ? '3d' : 'split');
+      if (this.layout === 'plan') this.setLayout('split');
     };
     if (this._rb) { clearTimeout(this._rb); this._rb = null; this.scene.build(this.state); }
     go();
@@ -499,8 +506,150 @@ class App {
     this.toast(`Opened "${this.meta.name}" and saved it to My designs.`);
   }
   snapshotImage() {
-    if (this.layout === 'plan') { this.toast('Switch to the 3D view first.'); return; }
-    download(this.scene.snapshot(), `room-view-${Date.now()}.png`);
+    if (!this.scene.renderImage) { this.toast('3D is not available on this computer.'); return; }
+    const view = this.activeRoomView ? `${this.state.rooms.find(r => r.id === this.activeRoomView.roomId)?.name || 'Room'}, ${this.activeRoomView.label}` : 'Whole home';
+    const save = (w, hh) => {
+      const t = this.toast('Rendering picture...');
+      void t;
+      setTimeout(() => {
+        const url = this.scene.renderImage(w, hh);
+        download(url, `${slug(this.meta.name)}-${slug(view)}-${w}x${hh}.jpg`);
+        this.closeModal(); this.toast(`Saved a ${w} × ${hh} picture of ${view}.`);
+      }, 30);
+    };
+    const c = $('#view3d'), cw = Math.round(c.clientWidth * (window.devicePixelRatio || 1)), ch = Math.round(c.clientHeight * (window.devicePixelRatio || 1));
+    const opt = (label, sub, w, hh) => h('button', { class: 'thcard', onclick: () => save(w, hh) }, h('b', {}, label), h('small', {}, sub));
+    this.openModal('Save a picture', h('div', {},
+      h('p', { class: 'muted' }, `Renders the current 3D view (${view}) without any buttons on it. Pick the view first with the room buttons above the 3D window.`),
+      h('div', { class: 'thgrid' },
+        opt('Like my screen', `${cw || 1600} × ${ch || 1000}`, cw || 1600, ch || 1000),
+        opt('Full HD', '1920 × 1080, for sharing', 1920, 1080),
+        opt('4K', '3840 × 2160, for printing or a big screen', 3840, 2160),
+        opt('Square', '2048 × 2048, for social posts', 2048, 2048))));
+  }
+
+  // ---------- right click menus, copy and paste
+  showMenu(x, y, items) {
+    const m = $('#ctxMenu'); m.innerHTML = '';
+    for (const it of items) {
+      if (it === '-') { m.append(h('div', { class: 'msep' })); continue; }
+      m.append(h('button', { class: 'mitem row' + (it.danger ? ' danger' : ''), onclick: () => { m.hidden = true; it.fn(); } }, h('span', {}, it.label), it.key ? h('kbd', {}, it.key) : null));
+    }
+    m.hidden = false;
+    const r = m.getBoundingClientRect();
+    m.style.left = Math.min(x, window.innerWidth - r.width - 8) + 'px';
+    m.style.top = Math.min(y, window.innerHeight - r.height - 8) + 'px';
+  }
+
+  menuItems(hit, at) {
+    const st = this.state, items = [];
+    const roomOf = f => st.rooms.find(r => r.pts.length > 2 && pointInPolyLocal(f, r.pts));
+    if (hit && hit.type === 'furniture') {
+      const f = st.furniture.find(x => x.id === hit.id); if (!f) return items;
+      this.select(hit);
+      const rm = roomOf(f);
+      items.push({ label: `Edit ${(CATALOG[f.kind] || {}).label || 'item'}`, fn: () => this.select(hit) },
+        { label: 'Rotate 90°', key: 'R', fn: () => { this.checkpoint(); f.rot = ((f.rot || 0) + 90) % 360; this.changed({ commit: true, panel: true }); } },
+        { label: 'Duplicate', key: 'Ctrl D', fn: () => this.duplicate() },
+        { label: 'Copy', key: 'Ctrl C', fn: () => this.copySel() },
+        rm ? { label: `See ${rm.name} in 3D`, fn: () => this.viewRoom(rm.id) } : null,
+        '-', { label: 'Delete', key: 'Del', danger: true, fn: () => this.deleteSelected() });
+    } else if (hit && hit.type === 'opening') {
+      const o = st.openings.find(x => x.id === hit.id); if (!o) return items;
+      this.select(hit);
+      items.push({ label: `Edit ${o.type}`, fn: () => this.select(hit) });
+      if (o.type === 'door') items.push(
+        { label: 'Swing the other way', fn: () => { this.checkpoint(); o.swingOut = !o.swingOut; this.changed({ commit: true, panel: true }); } },
+        { label: 'Switch hinge side', fn: () => { this.checkpoint(); o.hingeRight = !o.hingeRight; this.changed({ commit: true, panel: true }); } });
+      items.push('-', { label: 'Delete', key: 'Del', danger: true, fn: () => this.deleteSelected() });
+    } else if (hit && hit.type === 'room') {
+      const r = st.rooms.find(x => x.id === hit.id); if (!r) return items;
+      this.select({ type: 'room', id: r.id });
+      items.push({ label: `Edit ${r.name}`, fn: () => this.select({ type: 'room', id: r.id }) },
+        { label: 'See it in 3D', fn: () => this.viewRoom(r.id) },
+        { label: 'Rename...', fn: () => { const n = prompt('Room name', r.name); if (n) { this.checkpoint(); r.name = n; this.changed({ commit: true, panel: true }); } } });
+      if (this.clip && at) items.push({ label: `Paste ${this.clip.label} here`, key: 'Ctrl V', fn: () => this.paste(at) });
+      items.push('-', { label: 'Delete room', danger: true, fn: () => { if (confirm(`Delete ${r.name}?`)) { this.sel = { type: 'room', id: r.id }; this.deleteSelected(); } } });
+    } else {
+      if (this.clip && at) items.push({ label: `Paste ${this.clip.label} here`, key: 'Ctrl V', fn: () => this.paste(at) });
+      items.push({ label: 'Fit plan to window', fn: () => this.editor.fit() }, { label: 'Draw a room', key: 'P', fn: () => this.setMode('room') }, { label: 'Measure', key: 'M', fn: () => this.setMode('measure') });
+    }
+    return items.filter(Boolean);
+  }
+  planContextMenu(x, y, hit, at) { const items = this.menuItems(hit, at); if (items.length) this.showMenu(x, y, items); }
+
+  copySel(cut = false) {
+    const f = this.sel && this.sel.type === 'furniture' ? this.findSel() : null;
+    if (!f) { this.toast('Select a piece of furniture to copy.'); return; }
+    this.clip = { item: JSON.parse(JSON.stringify(f)), label: (CATALOG[f.kind] || {}).label || 'item', scale: this.state.scale };
+    if (cut) this.deleteSelected();
+    this.toast(cut ? `Cut ${this.clip.label}.` : `Copied ${this.clip.label}. Press Ctrl+V to paste, even in another design.`);
+  }
+  paste(at) {
+    if (!this.clip) return;
+    this.checkpoint();
+    const n = { ...JSON.parse(JSON.stringify(this.clip.item)), id: uid() };
+    const k = this.state.scale / (this.clip.scale || this.state.scale);
+    if (at) { n.x = at.x; n.y = at.y; } else { n.x = n.x * k + this.state.scale; n.y = n.y * k + this.state.scale; }
+    this.state.furniture.push(n);
+    this.select({ type: 'furniture', id: n.id });
+    this.changed({ commit: true });
+  }
+
+  // ---------- workspace: split divider, side panel, full screen 3D
+  bindWorkspace() {
+    const stage = $('#stage'), sp = $('#splitter');
+    let frac = parseFloat((() => { try { return localStorage.getItem(KEY + ':split'); } catch (e) { return null; } })()) || 0.5;
+    const apply = () => { stage.style.setProperty('--planw', `${(frac * 100).toFixed(2)}%`); };
+    apply();
+    sp.addEventListener('pointerdown', e => {
+      sp.setPointerCapture(e.pointerId); sp.classList.add('drag');
+      const move = ev => { const r = stage.getBoundingClientRect(); frac = Math.max(0.2, Math.min(0.8, (ev.clientX - r.left) / r.width)); apply(); this.editor.resize(); this.scene.resize(); };
+      const up = () => { sp.classList.remove('drag'); sp.removeEventListener('pointermove', move); sp.removeEventListener('pointerup', up); try { localStorage.setItem(KEY + ':split', frac); } catch (err) { /* ignore */ } };
+      sp.addEventListener('pointermove', move); sp.addEventListener('pointerup', up);
+    });
+    sp.addEventListener('dblclick', () => { frac = 0.5; apply(); this.editor.resize(); this.scene.resize(); try { localStorage.setItem(KEY + ':split', frac); } catch (err) { /* ignore */ } });
+    $('#panelToggle').onclick = () => this.togglePanel();
+    if ((() => { try { return localStorage.getItem(KEY + ':panel') === 'hidden'; } catch (e) { return false; } })()) this.togglePanel(true);
+    $('#fullBtn').onclick = () => this.toggleFull();
+    document.addEventListener('fullscreenchange', () => { $('#fullBtn').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen'; setTimeout(() => this.scene.resize(), 50); });
+    $('#zoomIn').onclick = () => this.editor.zoomBy(1.25);
+    $('#zoomOut').onclick = () => this.editor.zoomBy(0.8);
+    $('#zoomFit').onclick = () => this.editor.fit();
+    this.editor.onZoom = z => { const el = $('#zoomVal'); if (el) el.textContent = `${Math.round((z / (this.editor.fitZ || z)) * 100)}%`; };
+    // 3D clicks
+    const sc = this.scene;
+    sc.onPick = pick => { if (pick) this.select(pick.type === 'room' ? { type: 'room', id: pick.id } : pick); else this.select(null); };
+    sc.onDblPick = pick => { if (pick.type === 'room') this.viewRoom(pick.id); };
+    sc.onContext = (pick, e) => { const items = this.menuItems(pick, null); if (items.length) this.showMenu(e.clientX, e.clientY, items); };
+    sc.onHover = (pick, e) => {
+      const tip = $('#hoverTip');
+      if (!pick || !e) { tip.hidden = true; return; }
+      let label = '';
+      if (pick.type === 'furniture') { const f = this.state.furniture.find(x => x.id === pick.id); if (f) { const r = resolve(f); label = `${(CATALOG[f.kind] || {}).label || ''} · ${fmtFt(r.w)} × ${fmtFt(r.d)}`; } }
+      else if (pick.type === 'opening') { const o = this.state.openings.find(x => x.id === pick.id); if (o) label = `${o.type[0].toUpperCase() + o.type.slice(1)} · ${fmtFt(o.width)} wide`; }
+      else { const r = this.state.rooms.find(x => x.id === pick.id); if (r) label = `${r.name}${pick.wall != null ? ' · wall' : ''}`; }
+      if (!label) { tip.hidden = true; return; }
+      const box = $('#viewPane').getBoundingClientRect();
+      tip.textContent = label; tip.hidden = false;
+      tip.style.left = `${e.clientX - box.left + 14}px`; tip.style.top = `${e.clientY - box.top + 14}px`;
+    };
+    document.addEventListener('pointerdown', e => { const m = $('#ctxMenu'); if (!m.hidden && !m.contains(e.target)) m.hidden = true; });
+    window.addEventListener('blur', () => { $('#ctxMenu').hidden = true; });
+  }
+  togglePanel(force) {
+    const app = document.querySelector('.app');
+    const hide = force ?? !app.classList.contains('nopanel');
+    app.classList.toggle('nopanel', hide);
+    $('#panelToggle').title = hide ? 'Show side panel (\\)' : 'Hide side panel (\\)';
+    $('#panelToggle').classList.toggle('on', !hide);
+    try { localStorage.setItem(KEY + ':panel', hide ? 'hidden' : 'shown'); } catch (e) { /* ignore */ }
+    requestAnimationFrame(() => { this.editor.resize(); this.scene.resize(); });
+  }
+  toggleFull() {
+    if (document.fullscreenElement) { document.exitFullscreen(); return; }
+    if (this.layout === 'plan') this.setLayout('split');
+    $('#viewPane').requestFullscreen?.().catch(() => this.toast('Full screen is blocked in this window.'));
   }
 
   deleteSelected() {
@@ -541,7 +690,7 @@ class App {
   buildTools() {
     const bar = $('#tools');
     for (const [m, label, d] of MODES) {
-      bar.append(h('button', { class: 'tool', 'data-mode': m, title: label, onclick: () => this.setMode(m) },
+      bar.append(h('button', { class: 'tool', 'data-mode': m, title: `${label} (${MODE_KEYS[m]})`, onclick: () => this.setMode(m) },
         svg(d), h('span', {}, label)));
     }
     bar.append(h('div', { class: 'sep' }));
@@ -827,7 +976,7 @@ class App {
     more.onclick = e => {
       e.stopPropagation(); this.renderMoreMenu(); menu.hidden = !menu.hidden;
       const r = more.getBoundingClientRect();
-      if (window.innerWidth > 859) { menu.style.left = Math.max(8, Math.min(window.innerWidth - 276, r.left)) + 'px'; menu.style.top = r.bottom + 6 + 'px'; }
+      menu.style.left = Math.max(8, Math.min(window.innerWidth - 276, r.left)) + 'px'; menu.style.top = r.bottom + 6 + 'px';
     };
     document.addEventListener('click', e => { if (!menu.hidden && !menu.contains(e.target)) menu.hidden = true; });
     $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') this.closeModal(); });
@@ -955,7 +1104,7 @@ class App {
     const sec = (t, ...kids) => h('section', { class: 'hsec' }, h('h3', {}, t), ...kids);
     const keys = [['V', 'Select'], ['S', 'Set scale'], ['A', 'Auto-trace'], ['P', 'Draw room'], ['B', 'Rectangle room'], ['D', 'Door'], ['W', 'Window'], ['O', 'Opening'],
       ['Esc', 'Cancel or deselect'], ['Enter', 'Finish a room'], ['Delete', 'Remove selected'], ['R', 'Rotate furniture 90°'], ['Arrows', 'Nudge furniture (Shift: 6")'],
-      ['Ctrl/Cmd + D', 'Duplicate'], ['Ctrl/Cmd + Z', 'Undo'], ['Shift + Ctrl/Cmd + Z', 'Redo'], ['Space + drag', 'Pan the plan'], ['?', 'This help']];
+      ['Ctrl/Cmd + D', 'Duplicate'], ['Ctrl/Cmd + Z', 'Undo'], ['Shift + Ctrl/Cmd + Z', 'Redo'], ['Space + drag', 'Pan the plan'], ['M', 'Measuring tape'], ['Ctrl/Cmd + C / X / V', 'Copy, cut, paste furniture'], ['Right click', 'Quick menu (plan and 3D)'], ['Alt + drag', 'Move furniture without wall snapping'], ['F', 'Full screen 3D'], ['\\', 'Hide or show the side panel'], ['?', 'This help']];
     this.openModal('Help & shortcuts', h('div', { class: 'help' },
       sec('Getting started',
         h('ol', {}, h('li', {}, 'Upload a screenshot of your floor plan (or paste it with Ctrl/Cmd + V, or drop it on the plan).'),
@@ -1117,6 +1266,11 @@ class App {
       if (e.key === ' ') { this.editor.space = true; if (e.target === document.body) e.preventDefault(); return; }
       if (this.editor.key(e)) { e.preventDefault(); return; }
       if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); this.duplicate(); return; }
+      if (mod && e.key.toLowerCase() === 'c') { if (this.sel && this.sel.type === 'furniture') { e.preventDefault(); this.copySel(); } return; }
+      if (mod && e.key.toLowerCase() === 'x') { if (this.sel && this.sel.type === 'furniture') { e.preventDefault(); this.copySel(true); } return; }
+      if (mod && e.key.toLowerCase() === 'v') { if (this.clip) { e.preventDefault(); const m = this.editor.mouse; this.paste(m && this.layout !== '3d' ? m : null); } return; }
+      if (!mod && e.key === '\\') { e.preventDefault(); this.togglePanel(); return; }
+      if (!mod && e.key.toLowerCase() === 'f') { e.preventDefault(); this.toggleFull(); return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && this.sel) { e.preventDefault(); this.deleteSelected(); return; }
       const f = this.sel && this.sel.type === 'furniture' ? this.findSel() : null;
       if (f && e.key.toLowerCase() === 'r') { this.checkpoint(); f.rot = ((f.rot || 0) + 90) % 360; this.changed({ commit: true, panel: true }); return; }
@@ -1129,7 +1283,7 @@ class App {
         this.changed({ commit: true });
         return;
       }
-      const shortcuts = { v: 'select', s: 'calibrate', a: 'wand', p: 'room', b: 'rect', d: 'door', w: 'window', o: 'opening' };
+      const shortcuts = { v: 'select', s: 'calibrate', a: 'wand', p: 'room', b: 'rect', d: 'door', w: 'window', o: 'opening', m: 'measure' };
       if (!mod && shortcuts[e.key.toLowerCase()]) this.setMode(shortcuts[e.key.toLowerCase()]);
     });
     window.addEventListener('keyup', e => { if (e.key === ' ') this.editor.space = false; });
@@ -1146,6 +1300,14 @@ function svg(d) {
   p.setAttribute('d', d); p.setAttribute('fill', 'none'); p.setAttribute('stroke', 'currentColor');
   p.setAttribute('stroke-width', '1.8'); p.setAttribute('stroke-linecap', 'round'); p.setAttribute('stroke-linejoin', 'round');
   s.append(p); return s;
+}
+function pointInPolyLocal(p, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const a = pts[i], b = pts[j];
+    if ((a.y > p.y) !== (b.y > p.y) && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
 }
 function slug(n) { return (n || 'design').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'design'; }
 function themeStrip(t, big) {

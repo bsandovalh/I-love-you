@@ -57,6 +57,7 @@ export class PlanEditor {
     }
     const bw = b.x1 - b.x0, bh = b.y1 - b.y0;
     this.z = Math.min((this.W - 40) / bw, (this.H - 40) / bh);
+    this.fitZ = this.z;
     this.vx = (this.W - bw * this.z) / 2 - b.x0 * this.z;
     this.vy = (this.H - bh * this.z) / 2 - b.y0 * this.z;
     this.draw();
@@ -156,6 +157,50 @@ export class PlanEditor {
     return { x: f.x - Math.sin(a) * off, y: f.y + Math.cos(a) * off };
   }
 
+  // What is under a screen point (for menus): furniture, opening or room.
+  hitAt(sp) {
+    const p = this.toPlan(sp.x, sp.y);
+    const o = this.openingAt(sp); if (o) return { type: 'opening', id: o.id };
+    const f = this.furnAt(p); if (f) return { type: 'furniture', id: f.id };
+    const r = this.roomAt(p); if (r) return { type: 'room', id: r.id };
+    return null;
+  }
+
+  // Pull a piece of furniture flush against nearby walls (the inside face of the wall).
+  // Works when the piece is square to the wall. Returns the walls it snapped to, for drawing.
+  snapToWalls(f) {
+    if (f.kind === 'rug' || f.kind === 'pendant') return null;
+    const S = this.st.scale, spec = this.fspec(f), t = (this.st.settings.wallThickness || 0.4) * S;
+    const a = ((f.rot || 0) * Math.PI) / 180, ux = [Math.cos(a), Math.sin(a)], uy = [-Math.sin(a), Math.cos(a)];
+    const reach = 12 / this.z, guides = [];
+    for (const r of this.st.rooms) {
+      if (r.pts.length < 3) continue;
+      for (let i = 0; i < r.pts.length; i++) {
+        const e = edgeInfo(r.pts, i);
+        const al = Math.abs(e.dx * ux[0] + e.dy * ux[1]);
+        if (al > 0.06 && al < 0.994) continue; // not square to this wall
+        const ext = (Math.abs(e.nx * ux[0] + e.ny * ux[1]) * spec.w * S + Math.abs(e.nx * uy[0] + e.ny * uy[1]) * spec.d * S) / 2;
+        const along = (f.x - e.a.x) * e.dx + (f.y - e.a.y) * e.dy;
+        const halfAlong = (Math.abs(e.dx * ux[0] + e.dy * ux[1]) * spec.w * S + Math.abs(e.dx * uy[0] + e.dy * uy[1]) * spec.d * S) / 2;
+        if (along + halfAlong < 0 || along - halfAlong > e.L) continue;
+        const dist = (f.x - e.a.x) * e.nx + (f.y - e.a.y) * e.ny; // distance into the room
+        const want = t + ext + 0.02 * S;
+        if (dist > 0 && Math.abs(dist - want) < reach) {
+          f.x += e.nx * (want - dist); f.y += e.ny * (want - dist);
+          guides.push({ a: e.a, b: e.b });
+        }
+      }
+    }
+    return guides.length ? guides : null;
+  }
+
+  zoomBy(k) {
+    const cx = this.W / 2, cy = this.H / 2, p = this.toPlan(cx, cy);
+    this.z = Math.max(0.05, Math.min(40, this.z * k));
+    this.vx = cx - p.x * this.z; this.vy = cy - p.y * this.z;
+    this.draw();
+  }
+
   // ---------- pointer events
   onWheel(e) {
     e.preventDefault();
@@ -178,7 +223,7 @@ export class PlanEditor {
     }
     if (this.pointers.size > 2) return;
     const p = this.toPlan(sp.x, sp.y);
-    if (e.button === 1 || e.button === 2 || this.space) { this.drag = { type: 'pan', sx: sp.x, sy: sp.y, vx: this.vx, vy: this.vy }; return; }
+    if (e.button === 1 || e.button === 2 || this.space) { this.drag = { type: 'pan', sx: sp.x, sy: sp.y, vx: this.vx, vy: this.vy, ctx: e.button === 2 }; return; }
     const S = this.st.scale;
 
     switch (this.mode) {
@@ -256,6 +301,12 @@ export class PlanEditor {
       case 'calibrate':
         this.drag = { type: 'cal', a: p, b: p };
         return;
+      case 'measure': {
+        const q = this.snap(p);
+        this.drag = { type: 'measure', a: { x: q.x, y: q.y }, b: { x: q.x, y: q.y } };
+        this.measure = null;
+        return;
+      }
       case 'door': case 'window': case 'opening': {
         const ne = nearestEdge(this.st.rooms, p, 22 / this.z);
         if (!ne) { this.app.toast('Click on a wall (room edge) to place it.'); return; }
@@ -330,6 +381,7 @@ export class PlanEditor {
         if (!moved && !d.changed) return;
         begin();
         d.f.x = p.x - d.ox; d.f.y = p.y - d.oy;
+        this.snapGuides = e.altKey ? null : this.snapToWalls(d.f);
         this.app.changed({});
         break;
       }
@@ -367,6 +419,11 @@ export class PlanEditor {
         break;
       }
       case 'rect': d.b = this.snap(p); break;
+      case 'measure': {
+        let q = this.snap(p, e.shiftKey ? null : d.a);
+        d.b = { x: q.x, y: q.y };
+        break;
+      }
       case 'cal': {
         let q = p;
         if (this.ortho) { const dx = p.x - d.a.x, dy = p.y - d.a.y; q = Math.abs(dx) > Math.abs(dy) ? { x: p.x, y: d.a.y } : { x: d.a.x, y: p.y }; }
@@ -382,6 +439,13 @@ export class PlanEditor {
     if (!d) return;
     if (d.type === 'pinch') { if (this.pointers.size === 0) this.drag = null; return; }
     this.drag = null;
+    if (d.type === 'pan' && d.ctx) {
+      const sp = this.local(e);
+      if (Math.hypot(sp.x - d.sx, sp.y - d.sy) < 5) this.app.planContextMenu(e.clientX, e.clientY, this.hitAt(sp), this.toPlan(sp.x, sp.y));
+      return;
+    }
+    if (d.type === 'measure') { this.measure = Math.hypot(d.b.x - d.a.x, d.b.y - d.a.y) * this.z > 6 ? { a: d.a, b: d.b } : null; this.draw(); return; }
+    if (d.type === 'furn') this.snapGuides = null;
     if (d.type === 'rect') {
       const { a, b } = d;
       if (Math.abs(a.x - b.x) * this.z > 8 && Math.abs(a.y - b.y) * this.z > 8) {
@@ -426,6 +490,7 @@ export class PlanEditor {
   key(e) {
     if (e.key === 'Escape') {
       if (this.draft.length) { this.draft = []; this.draw(); return true; }
+      if (this.measure) { this.measure = null; this.draw(); return true; }
       if (this.mode !== 'select') { this.app.setMode('select'); return true; }
       this.app.select(null); return true;
     }
@@ -441,6 +506,7 @@ export class PlanEditor {
   }
 
   _draw() {
+    if (this.onZoom) this.onZoom(this.z);
     const g = this.g, s = this.st, S = s.scale, z = this.z, dpr = this.dpr;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.fillStyle = '#efebe4'; g.fillRect(0, 0, this.W, this.H);
@@ -523,6 +589,12 @@ export class PlanEditor {
       if (f.kind.includes('bed')) { g.fillStyle = 'rgba(255,255,255,0.85)'; const pw = w > 4 * S ? w / 2 - 0.3 * S : w - 0.5 * S; const n = w > 4 * S ? 2 : 1; for (let i = 0; i < n; i++) g.fillRect(n === 1 ? -pw / 2 : i ? 0.1 * S : -pw - 0.1 * S, -d / 2 + 0.35 * S, pw, 1.1 * S); }
       if (isSel) { g.strokeStyle = ACCENT; g.lineWidth = 2.5 / z; g.strokeRect(-w / 2 - 2 / z, -d / 2 - 2 / z, w + 4 / z, d + 4 / z); }
       g.restore();
+    }
+
+    if (this.snapGuides) {
+      g.strokeStyle = '#2a8f5b'; g.lineWidth = 5 / z; g.lineCap = 'round';
+      for (const sg of this.snapGuides) { g.beginPath(); g.moveTo(sg.a.x, sg.a.y); g.lineTo(sg.b.x, sg.b.y); g.stroke(); }
+      g.lineCap = 'butt';
     }
 
     // openings
@@ -612,6 +684,19 @@ export class PlanEditor {
       g.fillStyle = d && d.type === 'resize' ? ACCENT : '#2b2622';
       roundRect(g, c.x - tw / 2, ty - 9, tw, 18, 9); g.fill();
       g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, c.x, ty);
+    }
+    const ms = d && d.type === 'measure' ? d : this.measure;
+    if (ms) {
+      const a = this.toScr(ms.a), b = this.toScr(ms.b);
+      g.strokeStyle = '#7a3fd1'; g.lineWidth = 2; g.setLineDash([6, 4]);
+      g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); g.setLineDash([]);
+      const nx = -(b.y - a.y), ny = b.x - a.x, nl = Math.hypot(nx, ny) || 1;
+      for (const q of [a, b]) { g.beginPath(); g.moveTo(q.x - (nx / nl) * 7, q.y - (ny / nl) * 7); g.lineTo(q.x + (nx / nl) * 7, q.y + (ny / nl) * 7); g.stroke(); }
+      const txt = fmtFt(Math.hypot(ms.b.x - ms.a.x, ms.b.y - ms.a.y) / S);
+      g.font = '700 12px Inter, system-ui, sans-serif';
+      const tw = g.measureText(txt).width + 14, mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      g.fillStyle = '#7a3fd1'; roundRect(g, mx - tw / 2, my - 22, tw, 20, 10); g.fill();
+      g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, mx, my - 12);
     }
     if (d && d.type === 'cal') this.lenLabel(d.a, d.b, true);
     if (d && d.type === 'rect') {

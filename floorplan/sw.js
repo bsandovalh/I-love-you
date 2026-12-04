@@ -1,5 +1,5 @@
 // Offline support: serve from the network when possible and keep a copy for offline use.
-const CACHE = 'floorplan-studio-v1';
+const CACHE = 'floorplan-studio-v2';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())

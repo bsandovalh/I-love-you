@@ -26,8 +26,11 @@ on the person's own device.
   furniture by room. Print it, save it as PDF or download a spreadsheet.
 - **Keep and share:** every design autosaves; many designs, tabs, search and sort;
   share links that open as a copy; export and import design files.
-- Feet and inches or metric, works on phones, installable as an app, and works
-  offline after the first visit.
+- Built for a desktop or laptop: resizable plan and 3D panes, collapsible side panel,
+  full screen 3D, right-click menus, click anything in 3D to edit it, furniture that
+  snaps flush to walls, a measuring tape, copy and paste between designs, and
+  pictures up to 4K. Feet and inches or metric. Installable as a desktop app and
+  works offline after the first visit.
 
 ## Publish it
 
@@ -67,6 +70,6 @@ plan screenshot is left out).
 ## Shortcuts
 
 V select, S set scale, A auto-trace, P draw room, B rectangle, D door, W window,
-O opening, Esc cancel, Enter finish room, Delete remove, R rotate furniture 90°,
-arrows nudge, Ctrl/Cmd + D duplicate, Ctrl/Cmd + Z undo, Shift + Ctrl/Cmd + Z redo,
+O opening, M measure, F full screen 3D, \\ hide panel, Esc cancel, Enter finish room, Delete remove, R rotate furniture 90°,
+arrows nudge, Ctrl/Cmd + C / X / V copy, cut and paste, Ctrl/Cmd + D duplicate, Alt + drag places without snapping, Ctrl/Cmd + Z undo, Shift + Ctrl/Cmd + Z redo,
 ? help.
